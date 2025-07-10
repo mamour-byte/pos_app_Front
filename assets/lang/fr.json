@@ -1,0 +1,42 @@
+{
+  "Acceuil": "Accueil",
+  "produits": "Produits",
+  "cart": "Panier",
+  "profile": "Profil",
+  "login": "Connexion",
+
+  "settings": "Paramètres",
+  "appearance": "Apparence",
+  "Dark mode": "Mode sombre",
+  "language": "Langue",
+  "french": "Français",
+  "english": "Anglais",
+  "notifications": "Notifications",
+  "notifications_enabled": "Activées",
+  "app_version": "Version de l'application",
+  "privacy_policy": "Politique de confidentialité",
+
+  "company_name": "Ma Quincaillerie",
+  "company_address": "123 Rue de l'Industrie, Dakar",
+
+  "total_revenue": "Total généré",
+  "show_hide": "Afficher/Masquer",
+
+  "sales": "Ventes",
+  "products_count": "Produits",
+  "clients": "Clients",
+
+  "history": "Historique",
+  "recent_activity": "Activité récente",
+  "sale_nails": "Vente de clous",
+  "client_return": "Retour client",
+  "new_product_added": "Nouvel article ajouté",
+
+  "logout": "Déconnexion",
+  "edit_profile": "Modifier le profil",
+
+  "theme_mode": "Mode du thème",
+  "light": "Clair",
+  "dark": "Sombre",
+  "system": "Système"
+}

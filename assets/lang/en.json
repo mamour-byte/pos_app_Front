@@ -1,0 +1,42 @@
+{
+  "home": "Home",
+  "products": "Products",
+  "cart": "Cart",
+  "profile": "Profile",
+  "login": "Login",
+
+  "settings": "Settings",
+  "appearance": "Appearance",
+  "dark_mode": "Dark mode",
+  "language": "Language",
+  "french": "French",
+  "english": "English",
+  "notifications": "Notifications",
+  "notifications_enabled": "Enabled",
+  "app_version": "App Version",
+  "privacy_policy": "Privacy Policy",
+
+  "company_name": "My Hardware Store",
+  "company_address": "123 Industry Street, Dakar",
+
+  "total_revenue": "Total Revenue",
+  "show_hide": "Show/Hide",
+
+  "sales": "Sales",
+  "products_count": "Products",
+  "clients": "Clients",
+
+  "history": "History",
+  "recent_activity": "Recent Activity",
+  "sale_nails": "Nail sale",
+  "client_return": "Client return",
+  "new_product_added": "New product added",
+
+  "logout": "Logout",
+  "edit_profile": "Edit Profile",
+
+  "theme_mode": "Theme Mode",
+  "light": "Light",
+  "dark": "Dark",
+  "system": "System"
+}
