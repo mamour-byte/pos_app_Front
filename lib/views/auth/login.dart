@@ -3,8 +3,12 @@ import 'package:flutter_signin_button/button_list.dart';
 import 'package:flutter_signin_button/button_view.dart';
 import 'package:pos_app/views/auth/register.dart';
 
+import '../../main.dart';
+import '../../models/api_response.dart';
+import '../../services/user_services.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_input.dart';
+import '../pages/homePage.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -34,12 +38,34 @@ class _LoginPageState extends State<LoginPage> {
     // TODO: Facebook login
   }
 
-  void _onLoginPressed() {
+  void _onLoginPressed() async {
+    print("Tentative de connexion...");
+
     if (_formKey.currentState?.validate() ?? false) {
       setState(() => loading = true);
-      // TODO: Handle login logic
+
+      APIResponse response = await login(
+        _emailController.text.trim(),
+        _passwordController.text.trim(),
+      );
+
+      setState(() => loading = false);
+      print("Réponse login: ${response.data} / erreur: ${response.error}");
+
+      if (response.error == null) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(builder: (_) => const HomePage()),
+              (route) => false,
+        );
+      }else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(response.error!)),
+        );
+      }
     }
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +90,7 @@ class _LoginPageState extends State<LoginPage> {
                     label: 'Email',
                     hintText: 'Entrez votre email',
                     icon: Icons.email,
+                    validator: (value) => value == null || value.isEmpty ? 'Ce champ est requis' : null,
                   ),
                   const SizedBox(height: 16),
                   CustomInput(
@@ -72,6 +99,7 @@ class _LoginPageState extends State<LoginPage> {
                     hintText: 'Entrez votre mot de passe',
                     obscureText: true,
                     icon: Icons.lock,
+                    validator: (value) => value == null || value.isEmpty ? 'Ce champ est requis' : null,
                   ),
                   const SizedBox(height: 8),
                   Align(
@@ -82,8 +110,9 @@ class _LoginPageState extends State<LoginPage> {
                       },
                       child: Text(
                         'Mot de passe oublié ?',
-                        style: text.titleMedium?.copyWith(
+                        style: text.titleSmall?.copyWith(
                           color: color.primary,
+                            fontWeight: FontWeight.normal
                         ),
                       ),
                     ),
@@ -96,7 +125,7 @@ class _LoginPageState extends State<LoginPage> {
                   const SizedBox(height: 24),
                   Text(
                     'ou',
-                    style: text.titleMedium?.copyWith(color: color.outline),
+                    style: text.titleSmall?.copyWith(color: color.outline),
                   ),
                   const SizedBox(height: 16),
                   SignInButton(
@@ -117,7 +146,7 @@ class _LoginPageState extends State<LoginPage> {
                     children: [
                       Text(
                         "Pas encore de compte ?",
-                        style: text.titleMedium,
+                        style: text.titleSmall,
                       ),
                       TextButton(
                         onPressed: () {
@@ -128,7 +157,7 @@ class _LoginPageState extends State<LoginPage> {
                         },
                         child: Text(
                           "S'inscrire",
-                          style: text.titleMedium?.copyWith(
+                          style: text.titleSmall?.copyWith(
                             color: color.primary,
                             fontWeight: FontWeight.bold,
                           ),

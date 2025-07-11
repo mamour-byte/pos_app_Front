@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../main.dart';
 import '../../widgets/custom_input.dart';
+import '../../services/user_services.dart';
 
 class MultiStepSignup extends StatefulWidget {
   const MultiStepSignup({super.key});
@@ -11,6 +14,7 @@ class MultiStepSignup extends StatefulWidget {
 class _MultiStepSignupState extends State<MultiStepSignup> {
   final PageController _pageController = PageController();
   int _currentPage = 0;
+  bool loading = false;
 
   final _managerFormKey = GlobalKey<FormState>();
   final _companyFormKey = GlobalKey<FormState>();
@@ -19,7 +23,6 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
   final emailController = TextEditingController();
   final passwordController = TextEditingController();
   final confirmPasswordController = TextEditingController();
-  final phoneController = TextEditingController();
   final businessNameController = TextEditingController();
   final addressController = TextEditingController();
   final nineaController = TextEditingController();
@@ -45,18 +48,66 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
     }
   }
 
-  void _submit() {
+  void _submit() async {
     if (_companyFormKey.currentState?.validate() ?? false) {
-      // TODO: submit data to backend
-      debugPrint("Nom: ${nameController.text}");
-      debugPrint("Entreprise: ${businessNameController.text}");
+      final response = await registerUser(
+        name: nameController.text,
+        email: emailController.text,
+        password: passwordController.text,
+        companyName: businessNameController.text,
+        companyEmail: emailController.text, // tu peux le séparer si besoin
+        companyAddress: addressController.text,
+        companyPhone: '770000000', // à remplacer par un champ réel
+        acceptedTerms: true,
+      );
+
+      if (response.error == null) {
+        if (response.data != null) {
+
+          final Map<String, dynamic> dataMap = response.data as Map<String, dynamic>;
+          final token = dataMap['access_token'];
+
+          if (token != null) {
+            SharedPreferences prefs = await SharedPreferences.getInstance();
+            await prefs.setString('token', token);
+
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              Navigator.pushAndRemoveUntil(
+                context,
+                MaterialPageRoute(builder: (_) => const MyApp()),
+                    (route) => false,
+              );
+            });
+          }
+          else {
+            _showError("Aucun token reçu ou format de données incorrect !");
+          }
+        } else {
+          _showError("Aucune donnée reçue du serveur (data is null).");
+        }
+      } else {
+        _showError(response.error!);
+      }
     }
   }
+
+  void _showError(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isLast = _currentPage == 2;
+
+    if (loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
 
     return Scaffold(
       backgroundColor: theme.colorScheme.background,
@@ -114,13 +165,12 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
 
   Widget _buildIntroPage(ThemeData theme) {
     return Padding(
-      key: const ValueKey('intro'),
       padding: const EdgeInsets.all(24),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Image.network(
-            'https://images.unsplash.com/photo-1556745753-b2904692b3cd?q=80&w=1073&auto=format&fit=crop&ixlib=rb-4.1.0&ixid=M3wxMjA3fDB8MHxwaG90by1wYWdlfHx8fGVufDB8fHx8fA%3D%3D',
+            'https://images.unsplash.com/photo-1556745753-b2904692b3cd?q=80&w=1073&auto=format&fit=crop',
             width: double.infinity,
             height: 300,
           ),
@@ -142,7 +192,6 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
 
   Widget _buildManagerForm(ThemeData theme) {
     return Padding(
-      key: const ValueKey('manager'),
       padding: const EdgeInsets.all(24),
       child: Form(
         key: _managerFormKey,
@@ -155,6 +204,7 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               label: 'Nom',
               hintText: 'Entrez votre nom',
               icon: Icons.person,
+              validator: (value) => value == null || value.isEmpty ? 'Nom requis' : null,
             ),
             const SizedBox(height: 22),
             CustomInput(
@@ -162,6 +212,7 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               label: 'Email',
               hintText: 'Entrez votre email',
               icon: Icons.email,
+              validator: (value) => value == null || value.isEmpty ? 'Email requis' : null,
             ),
             const SizedBox(height: 22),
             CustomInput(
@@ -170,6 +221,7 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               hintText: 'Entrez votre mot de passe',
               icon: Icons.lock,
               obscureText: true,
+              validator: (value) => value == null || value.length < 6 ? 'Min 6 caractères' : null,
             ),
             const SizedBox(height: 22),
             CustomInput(
@@ -178,7 +230,10 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               hintText: 'Confirmez votre mot de passe',
               icon: Icons.lock_outline,
               obscureText: true,
+              validator: (value) => value != passwordController.text ? 'Les mots de passe ne correspondent pas' : null,
             ),
+            const SizedBox(height: 22),
+
           ],
         ),
       ),
@@ -187,7 +242,6 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
 
   Widget _buildCompanyForm(ThemeData theme) {
     return Padding(
-      key: const ValueKey('company'),
       padding: const EdgeInsets.all(24),
       child: Form(
         key: _companyFormKey,
@@ -200,6 +254,7 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               label: 'Nom de l\'entreprise',
               hintText: 'Entrez le nom de l\'entreprise',
               icon: Icons.business,
+              validator: (value) => value == null || value.isEmpty ? 'Nom requis' : null,
             ),
             const SizedBox(height: 20),
             CustomInput(
@@ -207,13 +262,15 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
               label: 'Adresse',
               hintText: 'Entrez l\'adresse de l\'entreprise',
               icon: Icons.location_on,
+              validator: (value) => value == null || value.isEmpty ? 'Adresse requise' : null,
             ),
             const SizedBox(height: 20),
             CustomInput(
               controller: nineaController,
               label: 'Numéro Ninea',
-              hintText: 'Entrez le numéro de Ninea de l\'entreprise',
+              hintText: 'Entrez le numéro de Ninea',
               icon: Icons.numbers,
+              validator: (value) => value == null || value.isEmpty ? 'Ninea requis' : null,
             ),
           ],
         ),

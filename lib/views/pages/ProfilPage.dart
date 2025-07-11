@@ -1,20 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../models/user.dart';
+import '../../services/user_services.dart';
+import '../auth/login.dart';
 
-class ProfilPage extends StatefulWidget {
+class ProfilPage extends StatelessWidget {
   const ProfilPage({super.key});
 
-  @override
-  State<ProfilPage> createState() => _ProfilPageState();
-}
-
-class _ProfilPageState extends State<ProfilPage> {
-  final String managerName = "Mamadou Ndiaye";
-  final String email = "mamadou@exemple.com";
-  final String phone = "+221 77 123 45 67";
-
-  final String companyName = "Ma Quincaillerie";
-  final String address = "123 Rue de l'Industrie, Dakar";
-  final String ninea = "SN123456789";
+  Future<User?> fetchUser(BuildContext context) async {
+    final response = await getUserDetail();
+    if (response.error == null) {
+      return response.data as User;
+    } else {
+      // Redirection vers LoginPage si erreur/token invalide
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const LoginPage()),
+        );
+      });
+      return null;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -27,57 +34,61 @@ class _ProfilPageState extends State<ProfilPage> {
         title: const Text("Mon Profil"),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            _sectionTitle("Informations personnelles", text),
-            _buildCard([
-              _buildClickableTile(Icons.person, "Nom", managerName, onTap: () {
-                // TODO: Modifier le nom
-              }),
-              _buildClickableTile(Icons.email, "Email", email, onTap: () {
-                // TODO: Modifier l'email
-              }),
-              _buildClickableTile(Icons.phone, "Téléphone", phone, onTap: () {
-                // TODO: Modifier le téléphone
-              }),
-            ]),
+      body: FutureBuilder<User?>(
+        future: fetchUser(context),
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
 
-            const SizedBox(height: 24),
-            _sectionTitle("Entreprise", text),
-            _buildCard([
-              _buildClickableTile(Icons.business, "Nom de l’entreprise", companyName, onTap: () {
-                // TODO: Modifier le nom de l'entreprise
-              }),
-              _buildClickableTile(Icons.location_on, "Adresse", address, onTap: () {
-                // TODO: Modifier l'adresse
-              }),
-              _buildClickableTile(Icons.numbers, "Ninea", ninea, onTap: () {
-                // TODO: Modifier le NINEA
-              }),
-            ]),
+          final user = snapshot.data;
+          if (user == null) {
+            return const SizedBox(); // Evite les erreurs d'affichage pendant redirection
+          }
 
-            const SizedBox(height: 24),
-            _sectionTitle("Actions", text),
-            _buildCard([
-              ListTile(
-                leading: const Icon(Icons.edit),
-                title: const Text("Modifier le profil"),
-                onTap: () {
-                  // TODO: Modifier tout le profil
-                },
-              ),
-              ListTile(
-                leading: const Icon(Icons.logout),
-                title: const Text("Se déconnecter"),
-                onTap: () {
-                  // TODO: Déconnexion
-                },
-              ),
-            ]),
-          ],
-        ),
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              children: [
+                _sectionTitle("Informations personnelles", text),
+                _buildCard([
+                  _buildClickableTile(Icons.person, "Nom", user.name ?? "Non renseigné", context),
+                  _buildClickableTile(Icons.email, "Email", user.email ?? "Non renseigné", context),
+                ]),
+                const SizedBox(height: 24),
+                _sectionTitle("Entreprise", text),
+                _buildCard([
+                  _buildClickableTile(Icons.business, "Nom de l’entreprise", user.company?.name ?? "-", context),
+                  _buildClickableTile(Icons.location_on, "Adresse", user.company?.address ?? "-", context),
+                ]),
+                const SizedBox(height: 24),
+                _sectionTitle("Actions", text),
+                _buildCard([
+                  ListTile(
+                    leading: const Icon(Icons.edit),
+                    title: const Text("Modifier le profil"),
+                    onTap: () {
+                      // Fonctionnalité à implémenter
+                    },
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.logout),
+                    title: const Text("Se déconnecter"),
+                    onTap: () async {
+                      final prefs = await SharedPreferences.getInstance();
+                      await prefs.remove('token');
+                      Navigator.pushAndRemoveUntil(
+                        context,
+                        MaterialPageRoute(builder: (_) => const LoginPage()),
+                            (route) => false,
+                      );
+                    },
+                  ),
+                ]),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
@@ -85,10 +96,7 @@ class _ProfilPageState extends State<ProfilPage> {
   Widget _sectionTitle(String title, TextTheme text) {
     return Align(
       alignment: Alignment.centerLeft,
-      child: Text(
-        title,
-        style: text.titleMedium,
-      ),
+      child: Text(title, style: text.titleMedium),
     );
   }
 
@@ -100,10 +108,15 @@ class _ProfilPageState extends State<ProfilPage> {
     );
   }
 
-  Widget _buildClickableTile(IconData icon, String label, String value, {VoidCallback? onTap}) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final text = theme.textTheme;
+  Widget _buildClickableTile(
+      IconData icon,
+      String label,
+      String value,
+      BuildContext context, {
+        VoidCallback? onTap,
+      }) {
+    final colors = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
 
     return InkWell(
       onTap: onTap,

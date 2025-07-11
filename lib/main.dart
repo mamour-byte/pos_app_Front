@@ -8,6 +8,7 @@ import 'package:pos_app/views/pages/ProductPage.dart';
 import 'package:pos_app/views/pages/ProfilPage.dart';
 import 'package:pos_app/views/pages/homePage.dart';
 import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'core/theme/theme_notifier.dart';
 
 void main() async {
@@ -30,6 +31,12 @@ void main() async {
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
+  Future<bool> isLoggedIn() async {
+    SharedPreferences prefs = await SharedPreferences.getInstance();
+    String? token = prefs.getString('token');
+    return token != null && token.isNotEmpty;
+  }
+
   @override
   Widget build(BuildContext context) {
     final themeNotifier = Provider.of<ThemeModeNotifier>(context);
@@ -42,7 +49,20 @@ class MyApp extends StatelessWidget {
       locale: context.locale,
       supportedLocales: context.supportedLocales,
       localizationsDelegates: context.localizationDelegates,
-      home: const MainApp(),
+        home: FutureBuilder<bool>(
+          future: isLoggedIn(),
+          builder: (context, snapshot) {
+            if (snapshot.connectionState == ConnectionState.waiting) {
+              return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            } else if (snapshot.hasData && snapshot.data == true) {
+              return const MainApp();
+            } else {
+              return const LoginPage();
+            }
+          },
+        ),
     );
   }
 }
@@ -64,7 +84,6 @@ class _MainAppState extends State<MainApp> {
     ProductPage(),
     CartPage(),
     ProfilPage(),
-    LoginPage(),
   ];
 
   @override
@@ -81,10 +100,6 @@ class _MainAppState extends State<MainApp> {
 
   @override
   Widget build(BuildContext context) {
-    // Special case: login page (index 4)
-    if (currentIndex == 4) {
-      return const LoginPage();
-    }
 
     final isTablet = MediaQuery.of(context).size.width > 600;
 
@@ -124,11 +139,7 @@ class _MainAppState extends State<MainApp> {
           FlashyTabBarItem(
             icon: const Icon(Icons.person, size: 28),
             title:  Text("Profil".tr()),
-          ),
-          FlashyTabBarItem(
-            icon: const Icon(Icons.login, size: 28),
-            title:  Text("Login".tr()),
-          ),
+          )
         ],
       ),
     );
