@@ -53,11 +53,13 @@ class _LoginPageState extends State<LoginPage> {
       print("Réponse login: ${response.data} / erreur: ${response.error}");
 
       if (response.error == null) {
-        Navigator.pushAndRemoveUntil(
-          context,
-          MaterialPageRoute(builder: (_) => const HomePage()),
-              (route) => false,
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const MyApp()),
+                (route) => false,
+          );
+        });
       }else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(response.error!)),

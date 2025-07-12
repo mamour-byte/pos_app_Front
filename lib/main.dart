@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
 import 'package:pos_app/core/theme/theme.dart';
+import 'package:pos_app/provider/CartProvider.dart';
 import 'package:pos_app/views/auth/login.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
 import 'package:pos_app/views/pages/ProductPage.dart';
@@ -20,8 +21,11 @@ void main() async {
       supportedLocales: const [Locale('fr'), Locale('en')],
       path: 'assets/lang',
       fallbackLocale: const Locale('fr'),
-      child: ChangeNotifierProvider(
-        create: (_) => ThemeModeNotifier(),
+      child: MultiProvider(
+        providers: [
+          ChangeNotifierProvider(create: (_) => ThemeModeNotifier()),
+          ChangeNotifierProvider(create: (_) => CartProvider()),
+        ],
         child: const MyApp(),
       ),
     ),

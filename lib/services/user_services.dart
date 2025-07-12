@@ -121,21 +121,20 @@ Future<APIResponse> getUserDetail() async {
     print("🌐 STATUS CODE GET USER: ${response.statusCode}");
     print("📦 BODY: ${response.body}");
 
-    switch (response.statusCode) {
-      case 200:
-        final data = jsonDecode(response.body);
-        apiResponse.data = User.fromJsonWithoutToken(data);
-        break;
-      case 422:
-        final errors = jsonDecode(response.body)['error'];
-        apiResponse.error = errors[errors.keys.elementAt(0)][0];
-        break;
-      case 403:
-        apiResponse.error = jsonDecode(response.body)['message'];
-        break;
-      default:
-        apiResponse.error = somethingWentWrong;
-        break;
+    if (response.statusCode == 200) {
+      final dynamic jsonBody = jsonDecode(response.body);
+      if (jsonBody is Map<String, dynamic>) {
+        apiResponse.data = User.fromJsonWithoutToken(jsonBody);
+      } else {
+        throw const FormatException("Réponse JSON inattendue");
+      }
+    } else if (response.statusCode == 422) {
+      final errors = jsonDecode(response.body)['error'];
+      apiResponse.error = errors[errors.keys.elementAt(0)][0];
+    } else if (response.statusCode == 403) {
+      apiResponse.error = jsonDecode(response.body)['message'];
+    } else {
+      apiResponse.error = somethingWentWrong;
     }
   } catch (e) {
     print("Erreur lors du getUserDetail: $e");
@@ -143,6 +142,7 @@ Future<APIResponse> getUserDetail() async {
   }
   return apiResponse;
 }
+
 
 
 

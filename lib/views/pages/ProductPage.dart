@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../models/product.dart';
+import '../../provider/CartProvider.dart';
 import '../../services/products_services.dart';
 import 'crud/add_product.dart';
 
@@ -125,6 +127,12 @@ class _ProductPageState extends State<ProductPage> {
                           subtitle: Text(
                             "Prix : ${product.price.toStringAsFixed(0)} F CFA\nStock : ${product.stock}",
                           ),
+                          onTap: () {
+                            Provider.of<CartProvider>(context, listen: false).addToCart(product);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('${product.name} ajouté au panier')),
+                            );
+                          },
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
                             onSelected: (value) {
