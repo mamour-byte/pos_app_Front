@@ -44,6 +44,8 @@ dependencies:
   easy_localization: ^3.0.3
   shared_preferences: ^2.5.0
   flutter_secure_storage: ^9.0.0
+  fl_chart: ^0.64.0
+  lottie: ^3.1.0
 
 flutter_launcher_icons:
   android: true
@@ -77,6 +79,7 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/lang/
+    - assets/lottie/cart_loader.json
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
 

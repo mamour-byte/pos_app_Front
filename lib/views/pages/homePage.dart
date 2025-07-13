@@ -1,11 +1,13 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import '../../core/theme/custom_loader.dart';
 import '../../models/sale.dart';
 import '../../models/user.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
 import '../../widgets/setting_page.dart';
 import '../auth/login.dart';
+import 'ProfilPage.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -46,40 +48,36 @@ class _HomePageState extends State<HomePage> {
   void loadUserData() async {
     if (mounted) setState(() => loading = true);
 
+    final start = DateTime.now();
+
     try {
       final userResponse = await getUserDetail();
+
+      // ⏱️ Calculer le temps écoulé
+      final elapsed = DateTime.now().difference(start);
+      final remaining = const Duration(seconds: 2) - elapsed;
+
+      // ⏳ Si le chargement est plus rapide que 2 secondes, on attend le reste
+      if (remaining > Duration.zero) {
+        await Future.delayed(remaining);
+      }
 
       if (userResponse.error != null) {
         print("❌ Erreur getUserDetail: ${userResponse.error}");
         if (mounted) {
           setState(() => loading = false);
-          Navigator.pushReplacement(
-            context,
-            MaterialPageRoute(builder: (_) => const LoginPage()),
-          );
+          Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginPage()));
         }
         return;
       }
 
       if (userResponse.data == null) {
-        print("❌ Aucune donnée utilisateur reçue");
+        print("❌ Donnée utilisateur introuvable dans la réponse");
         if (mounted) setState(() => loading = false);
         return;
       }
 
-      final dynamic rawUser = userResponse.data;
-      print("📌 Type de userResponse.data : ${rawUser.runtimeType}");
-
-      late User user;
-
-      if (rawUser is User) {
-        user = rawUser;
-      } else if (rawUser is Map<String, dynamic>) {
-        user = User.fromJsonWithoutToken(rawUser);
-      } else {
-        throw Exception("Type de donnée utilisateur non reconnu");
-      }
-
+      final user = userResponse.data as User;
       final revenue = await getTodayTotalRevenue();
 
       if (mounted) {
@@ -88,7 +86,6 @@ class _HomePageState extends State<HomePage> {
           todayRevenue = revenue;
           loading = false;
         });
-        print("✅ Utilisateur chargé : ${user.name}");
       }
     } catch (e) {
       print("❌ Exception dans loadUserData: $e");
@@ -98,14 +95,13 @@ class _HomePageState extends State<HomePage> {
 
 
 
-
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
     if (loading) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: CustomLoader());
     }
     if (currentUser == null) {
       return const Center(child: Text("Erreur : utilisateur non chargé."));
@@ -126,11 +122,32 @@ class _HomePageState extends State<HomePage> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              CircleAvatar(
-                radius: 26,
-                backgroundColor: colors.primary,
-                child: Text(nameInitial, style: text.titleLarge?.copyWith(color: colors.onPrimary, fontWeight: FontWeight.bold)),
+              GestureDetector(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ProfilPage()),
+                  );
+                },
+                child: CircleAvatar(
+                  radius: 26,
+                  backgroundColor: colors.primary,
+                  backgroundImage: (currentUser?.image != null && currentUser!.image!.isNotEmpty)
+                      ? NetworkImage(currentUser!.image!)
+                      : null,
+                  child: (currentUser?.image == null || currentUser!.image!.isEmpty)
+                      ? Text(
+                    nameInitial,
+                    style: text.titleLarge?.copyWith(
+                      color: colors.onPrimary,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  )
+                      : null,
+                ),
               ),
+
+
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -230,7 +247,7 @@ class _HomePageState extends State<HomePage> {
                       final sale = recentSales[index];
                       return ListTile(
                         contentPadding: const EdgeInsets.symmetric(vertical: 4),
-                        leading: const Icon(Icons.history),
+                        leading: const Icon(Icons.receipt_long),
                         title: Text("Vente", style: text.bodyLarge),
                         subtitle: Text(DateFormat("dd MMM yyyy, HH:mm").format(sale.date)),
                         trailing: Text("${sale.total.toStringAsFixed(0)} F", style: text.bodyMedium),
@@ -303,9 +320,9 @@ class _HomePageState extends State<HomePage> {
 
   List<Widget> _buildStats() {
     return [
-      _statCard("Ventes".tr(), "18", Icons.sell),
+      _statCard("Ventes/J".tr(), "18", Icons.sell),
       _statCard("Produits".tr(), "45", Icons.inventory_2),
-      _statCard("Clients".tr(), "32", Icons.people),
+      _statCard("Ventes/M".tr(), "32", Icons.people),
     ];
   }
 

@@ -6,10 +6,11 @@ import 'package:pos_app/provider/CartProvider.dart';
 import 'package:pos_app/views/auth/login.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
 import 'package:pos_app/views/pages/ProductPage.dart';
-import 'package:pos_app/views/pages/ProfilPage.dart';
 import 'package:pos_app/views/pages/homePage.dart';
+import 'package:pos_app/views/pages/reportPage.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'core/theme/custom_loader.dart';
 import 'core/theme/theme_notifier.dart';
 
 void main() async {
@@ -38,8 +39,17 @@ class MyApp extends StatelessWidget {
   Future<bool> isLoggedIn() async {
     SharedPreferences prefs = await SharedPreferences.getInstance();
     String? token = prefs.getString('token');
-    return token != null && token.isNotEmpty;
+    final bool isTokenValid = token != null && token.isNotEmpty;
+
+    // Garantit au moins 3 secondes de chargement
+    await Future.wait([
+      Future.delayed(const Duration(seconds: 3)),
+      Future.value(),
+    ]);
+
+    return isTokenValid;
   }
+
 
   @override
   Widget build(BuildContext context) {
@@ -58,7 +68,7 @@ class MyApp extends StatelessWidget {
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
               return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
+                body: CustomLoader(),
               );
             } else if (snapshot.hasData && snapshot.data == true) {
               return const MainApp();
@@ -67,6 +77,7 @@ class MyApp extends StatelessWidget {
             }
           },
         ),
+
     );
   }
 }
@@ -87,7 +98,7 @@ class _MainAppState extends State<MainApp> {
     HomePage(),
     ProductPage(),
     CartPage(),
-    ProfilPage(),
+    ReportPage()
   ];
 
   @override
@@ -141,8 +152,8 @@ class _MainAppState extends State<MainApp> {
             title:  Text("Panier".tr()),
           ),
           FlashyTabBarItem(
-            icon: const Icon(Icons.person, size: 28),
-            title:  Text("Profil".tr()),
+            icon: const Icon(Icons.bar_chart, size: 28),
+            title:  Text("Rapport".tr()),
           )
         ],
       ),

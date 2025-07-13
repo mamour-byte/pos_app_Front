@@ -169,6 +169,30 @@ Future<bool> logout() async {
 }
 
 
+Future<bool> updateUserProfile({required String name, required String email, required String companyName, required String companyAddress}) async {
+  final prefs = await SharedPreferences.getInstance();
+  final token = prefs.getString('token');
 
+  if (token == null) return false;
+
+  final response = await http.patch(
+    Uri.parse(updateProfileURL),
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': 'Bearer $token',
+    },
+    body: jsonEncode(
+        {
+          "name": name,
+          "email": email,
+          "companyName": companyName,
+          "companyAddress": companyAddress,
+
+        }
+    ),
+  );
+
+  return response.statusCode == 200;
+}
 
 

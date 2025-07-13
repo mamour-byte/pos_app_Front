@@ -54,12 +54,14 @@ class ProfilPage extends StatelessWidget {
                 _buildCard([
                   _buildClickableTile(Icons.person, "Nom", user.name ?? "Non renseigné", context),
                   _buildClickableTile(Icons.email, "Email", user.email ?? "Non renseigné", context),
+                  _buildClickableTile(Icons.phone, "Téléphone", user.phone ?? "Non renseigné", context),
                 ]),
                 const SizedBox(height: 24),
                 _sectionTitle("Entreprise", text),
                 _buildCard([
-                  _buildClickableTile(Icons.business, "Nom de l’entreprise", user.company?.name ?? "-", context),
-                  _buildClickableTile(Icons.location_on, "Adresse", user.company?.address ?? "-", context),
+                  _buildClickableTile(Icons.business, "Nom de l’entreprise", user.company?.name ?? "renseigné", context),
+                  _buildClickableTile(Icons.location_on, "Adresse", user.company?.address ?? "renseigné", context),
+                  _buildClickableTile(Icons.phone, "Téléphone", user.company?.phone ?? "Non renseigné", context),
                 ]),
                 const SizedBox(height: 24),
                 _sectionTitle("Actions", text),
@@ -67,9 +69,7 @@ class ProfilPage extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.edit),
                     title: const Text("Modifier le profil"),
-                    onTap: () {
-                      // Fonctionnalité à implémenter
-                    },
+                    onTap: () => showEditDialog(context, user),
                   ),
                   ListTile(
                     leading: const Icon(Icons.logout),
@@ -91,6 +91,7 @@ class ProfilPage extends StatelessWidget {
         },
       ),
     );
+
   }
 
   Widget _sectionTitle(String title, TextTheme text) {
@@ -128,4 +129,73 @@ class ProfilPage extends StatelessWidget {
       ),
     );
   }
+
+
+  void showEditDialog(BuildContext context, User user) {
+    final nameController = TextEditingController(text: user.name);
+    final emailController = TextEditingController(text: user.email);
+    final companyNameController = TextEditingController(text: user.company?.name ?? "");
+    final companyAddressController = TextEditingController(text: user.company?.address ?? "");
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text("Modifier le profil"),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: "Nom"),
+                ),
+                TextField(
+                  controller: emailController,
+                  decoration: const InputDecoration(labelText: "Email"),
+                ),
+                TextField(
+                  controller: companyNameController,
+                  decoration: const InputDecoration(labelText: "Nom de l’entreprise"),
+                ),
+                TextField(
+                  controller: companyAddressController,
+                  decoration: const InputDecoration(labelText: "Adresse de l’entreprise"),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              child: const Text("Annuler"),
+              onPressed: () => Navigator.pop(context),
+            ),
+            ElevatedButton(
+              child: const Text("Enregistrer"),
+              onPressed: () async {
+                final success = await updateUserProfile(
+                  name: nameController.text,
+                  email: emailController.text,
+                  companyName: companyNameController.text,
+                  companyAddress: companyAddressController.text,
+                );
+                if (success) {
+                  Navigator.pop(context);
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Profil mis à jour")),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Échec de la mise à jour")),
+                  );
+                }
+              },
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+
 }

@@ -56,10 +56,15 @@ Future<List<Sale>> fetchSales() async {
       case 200:
         try {
           final List<dynamic> jsonList = jsonDecode(response.body);
-          return jsonList.map((json) => Sale.fromJson(json)).toList();
+          List<Sale> sales = jsonList.map((json) => Sale.fromJson(json)).toList();
+
+          // 🕒 Trier par date décroissante
+          sales.sort((a, b) => b.date.compareTo(a.date));
+          return sales;
         } catch (e) {
           throw ApiException("Erreur de format JSON : $e");
         }
+
 
       case 401:
         throw AuthenticationException("Session expirée. Veuillez vous reconnecter.");
@@ -133,9 +138,7 @@ Future<bool> submitSale(List<Product> cartItems) async {
   }
 }
 
-/// 🔹 Récupère le total des ventes de la journée
-// Dans sale_service.dart
-// ...
+
 
 /// 🔹 Récupère le total des ventes de la journée
 Future<double> getTodayTotalRevenue() async {

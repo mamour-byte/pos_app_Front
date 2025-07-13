@@ -1,12 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:pos_app/services/user_services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/product.dart';
 import '../models/api_response.dart';
 import '../constant.dart';
 
 Future<APIResponse> getProducts() async {
-
   APIResponse apiResponse = APIResponse();
   try {
     SharedPreferences prefs = await SharedPreferences.getInstance();
@@ -22,7 +22,12 @@ Future<APIResponse> getProducts() async {
 
     if (response.statusCode == 200) {
       final List<dynamic> jsonData = jsonDecode(response.body);
-      apiResponse.data = jsonData.map((item) => Product.fromJson(item)).toList();
+
+      // Conversion + filtre des produits actifs
+      final allProducts = jsonData.map((item) => Product.fromJson(item)).toList();
+      final activeProducts = allProducts.where((product) => product.isActive == true).toList();
+
+      apiResponse.data = activeProducts;
     } else {
       print("Erreur serveur: ${response.body}");
       apiResponse.error = 'Erreur serveur';
@@ -33,6 +38,7 @@ Future<APIResponse> getProducts() async {
   }
   return apiResponse;
 }
+
 
 
 Future<APIResponse> createProduct(String name, double price, int stock) async {
@@ -69,6 +75,62 @@ Future<APIResponse> createProduct(String name, double price, int stock) async {
   }
 
   return apiResponse;
+}
+
+
+Future<bool> updateProduct(Product product) async {
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+
+    if (token == null) {
+      print("❌ Aucun token trouvé.");
+      return false;
+    }
+
+    final url = Uri.parse('http://10.0.2.2:3000/products/${product.id}');
+
+    final response = await http.patch(
+      url,
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({
+        'name': product.name,
+        'price': product.price,
+        'stock': product.stock,
+      }),
+    );
+
+    print("🔁 PATCH Product: ${response.statusCode}");
+    print("📦 Body: ${response.body}");
+
+    return response.statusCode == 200;
+  } catch (e) {
+    print("❌ Erreur updateProduct: $e");
+    return false;
+  }
+}
+
+
+Future<bool> archiveProduct(String productId) async {
+  final token = await getToken(); // récupère le token
+  final url = Uri.parse('$baseURL/products/$productId/archive');
+
+  final response = await http.patch(
+    url,
+    headers: {
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+    },
+  );
+
+  print("🗃️ ARCHIVE Product: ${response.statusCode}");
+  print("📦 Response body: ${response.body}");
+
+  return response.statusCode == 200;
 }
 
 

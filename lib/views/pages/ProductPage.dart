@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/theme/custom_loader.dart';
 import '../../models/product.dart';
 import '../../provider/CartProvider.dart';
 import '../../services/products_services.dart';
@@ -25,16 +26,28 @@ class _ProductPageState extends State<ProductPage> {
     _searchController.addListener(_onSearchChanged);
   }
 
-  Future<List<Product>> _loadProducts() async {
-    final response = await getProducts();
-    if (response.error == null) {
-      _allProducts = response.data as List<Product>;
-      _filteredProducts = _allProducts;
-    } else {
-      throw Exception(response.error);
+    Future<List<Product>> _loadProducts() async {
+      final start = DateTime.now();
+
+      final response = await getProducts();
+
+      // Attendre minimum 3 secondes
+      final elapsed = DateTime.now().difference(start);
+      final remaining = Duration(seconds: 2) - elapsed;
+      if (remaining > Duration.zero) {
+        await Future.delayed(remaining);
+      }
+
+      if (response.error == null) {
+        _allProducts = response.data as List<Product>;
+        _filteredProducts = _allProducts;
+      } else {
+        throw Exception(response.error);
+      }
+
+      return _filteredProducts;
     }
-    return _filteredProducts;
-  }
+
 
   void _onSearchChanged() {
     final query = _searchController.text.toLowerCase();
@@ -101,7 +114,7 @@ class _ProductPageState extends State<ProductPage> {
                 future: _futureProducts,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState == ConnectionState.waiting) {
-                    return const Center(child: CircularProgressIndicator());
+                    return const Center(child: CustomLoader());
                   } else if (snapshot.hasError) {
                     return Center(child: Text("Erreur: ${snapshot.error}"));
                   }
@@ -135,13 +148,45 @@ class _ProductPageState extends State<ProductPage> {
                           },
                           isThreeLine: true,
                           trailing: PopupMenuButton<String>(
-                            onSelected: (value) {
+                            onSelected: (value) async {
                               if (value == 'edit') {
-                                print('Modifier ${product.name}');
+                                _showEditProductDialog(product);
                               } else if (value == 'delete') {
-                                print('Supprimer ${product.name}');
+                                final confirmed = await showDialog<bool>(
+                                  context: context,
+                                  builder: (context) => AlertDialog(
+                                    title: const Text('Confirmer'),
+                                    content: Text('Désactiver le produit "${product.name}" ?'),
+                                    actions: [
+                                      TextButton(
+                                        onPressed: () => Navigator.pop(context, false),
+                                        child: const Text('Annuler'),
+                                      ),
+                                      ElevatedButton(
+                                        onPressed: () => Navigator.pop(context, true),
+                                        child: const Text('Confirmer'),
+                                      ),
+                                    ],
+                                  ),
+                                );
+
+                                if (confirmed == true) {
+                                  final success = await archiveProduct(product.id);
+                                  if (success) {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text("Produit désactivé.")),
+                                    );
+                                    _refreshProducts(); // recharge la liste
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(content: Text("Échec de la désactivation.")),
+                                    );
+                                  }
+                                }
                               }
+
                             },
+
                             itemBuilder: (BuildContext context) => [
                               const PopupMenuItem<String>(
                                 value: 'edit',
@@ -172,4 +217,74 @@ class _ProductPageState extends State<ProductPage> {
       ),
     );
   }
+
+
+  void _showEditProductDialog(Product product) {
+    final nameController = TextEditingController(text: product.name);
+    final priceController = TextEditingController(text: product.price.toString());
+    final stockController = TextEditingController(text: product.stock.toString());
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Modifier le produit'),
+          content: SingleChildScrollView(
+            child: Column(
+              children: [
+                TextField(
+                  controller: nameController,
+                  decoration: const InputDecoration(labelText: "Nom"),
+                ),
+                TextField(
+                  controller: priceController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: "Prix"),
+                ),
+                TextField(
+                  controller: stockController,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(labelText: "Stock"),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text("Annuler"),
+            ),
+            ElevatedButton(
+              onPressed: () async {
+                final updatedProduct = Product(
+                  id: product.id,
+                  name: nameController.text,
+                  price: double.tryParse(priceController.text) ?? product.price,
+                  stock: int.tryParse(stockController.text) ?? product.stock,
+                  companyId: product.companyId,
+                  createdAt: product.createdAt,
+                  isActive: product.isActive,
+                );
+
+                final success = await updateProduct(updatedProduct);
+                if (success) {
+                  Navigator.pop(context);
+                  _refreshProducts();
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Produit mis à jour.")),
+                  );
+                } else {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(content: Text("Erreur lors de la mise à jour.")),
+                  );
+                }
+              },
+              child: const Text("Enregistrer"),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
 }

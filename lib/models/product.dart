@@ -4,6 +4,7 @@ class Product {
   final double price;
   final int stock;
   int quantity;
+  final bool isActive;
   final String companyId;
   final DateTime createdAt;
 
@@ -12,18 +13,19 @@ class Product {
     required this.name,
     required this.price,
     required this.stock,
+    required this.isActive ,
     required this.companyId,
     this.quantity = 1,
     required this.createdAt,
   });
 
   factory Product.fromJson(Map<String, dynamic> json) {
-
     return Product(
       id: json['id'],
       name: json['name'],
       price: (json['price'] as num).toDouble(),
       stock: json['stock'],
+      isActive: json['isActive'] ?? true, // fallback en cas de champ manquant
       quantity: (json['quantity'] is int && json['quantity'] != null)
           ? json['quantity'] as int
           : 1,
@@ -52,6 +54,7 @@ class Product {
       price: price,
       stock: stock,
       companyId: companyId,
+      isActive: isActive,
       quantity: quantity,
       createdAt: createdAt,
     );
