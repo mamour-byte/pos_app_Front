@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
 import 'package:pos_app/core/theme/theme.dart';
 import 'package:pos_app/provider/CartProvider.dart';
+import 'package:pos_app/services/subscription_services.dart';
 import 'package:pos_app/views/auth/login.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
 import 'package:pos_app/views/pages/ProductPage.dart';
@@ -26,6 +27,7 @@ void main() async {
         providers: [
           ChangeNotifierProvider(create: (_) => ThemeModeNotifier()),
           ChangeNotifierProvider(create: (_) => CartProvider()),
+          ChangeNotifierProvider(create: (_) => SubscriptionProvider())
         ],
         child: const MyApp(),
       ),

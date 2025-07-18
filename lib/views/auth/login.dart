@@ -1,6 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_signin_button/button_list.dart';
-import 'package:flutter_signin_button/button_view.dart';
 import 'package:pos_app/views/auth/register.dart';
 
 import '../../main.dart';
@@ -8,7 +6,6 @@ import '../../models/api_response.dart';
 import '../../services/user_services.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_input.dart';
-import '../pages/homePage.dart';
 
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
@@ -28,14 +25,6 @@ class _LoginPageState extends State<LoginPage> {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
-  }
-
-  void _loginWithGoogle() {
-    // TODO: Google login
-  }
-
-  void _loginWithApple() {
-    // TODO: Facebook login
   }
 
   void _onLoginPressed() async {
@@ -129,19 +118,7 @@ class _LoginPageState extends State<LoginPage> {
                     'ou',
                     style: text.titleSmall?.copyWith(color: color.outline),
                   ),
-                  const SizedBox(height: 16),
-                  SignInButton(
-                    Buttons.Google,
-                    onPressed: _loginWithGoogle,
-                    //text: "Google",
-                  ),
-                  const SizedBox(height: 10),
-                  SignInButton(
-                    Buttons.Apple,
-                    onPressed: _loginWithApple,
-                    // text: "Apple",
 
-                  ),
                   const SizedBox(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,

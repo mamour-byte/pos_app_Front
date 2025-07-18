@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:pos_app/views/pages/ProductPage.dart';
 import 'package:provider/provider.dart';
 import '../../models/product.dart';
+import '../../models/recipt.dart';
 import '../../models/saleData.dart';
 import '../../models/user.dart';
 import '../../provider/CartProvider.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
+
 
 class CartPage extends StatefulWidget {
   const CartPage({super.key});
@@ -28,6 +29,42 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
   double dailyAverage = 0.0;
   bool _isLoading = true;
 
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      duration: const Duration(milliseconds: 300),
+      vsync: this,
+    );
+    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
+      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
+    );
+    _animationController.forward();
+
+    // Initialiser l'imprimante
+    _initializePrinter();
+  }
+
+  @override
+  void dispose() {
+    _animationController.dispose();
+    ReceiptPrinter.disconnect();
+    super.dispose();
+  }
+
+  // Initialisation de l'imprimante
+  Future<void> _initializePrinter() async {
+    // Remplacez par l'IP de votre imprimante
+    // Vous pouvez aussi sauvegarder cette IP dans SharedPreferences
+    const String printerIp = '192.168.1.100'; // Changez cette IP
+
+    final success = await ReceiptPrinter.connectPrinter(printerIp);
+    if (success) {
+      print('🖨️ Imprimante initialisée avec succès');
+    } else {
+      print('⚠️ Impossible d\'initialiser l\'imprimante');
+    }
+  }
 
   Future<void> loadUserData() async {
     if (!mounted) return;
@@ -36,18 +73,15 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     setState(() => _isLoading = true);
 
     try {
-      // Récupération des données utilisateur et statistiques en parallèle
       final results = await Future.wait([
         getUserDetail(),
         getTodayTotalRevenue(),
         getMonthlyTotalRevenue(),
       ]);
 
-      // final userResponse = results[0];
       final todayData = results[1] as SalesData;
       final monthlyData = results[2] as SalesData;
 
-      // Vérification de la réponse utilisateur
       if (userResponse.error != null) {
         debugPrint("❌ Erreur getUserDetail: ${userResponse.error}");
         return;
@@ -64,32 +98,14 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
 
       if (mounted) {
         setState(() {
-          // Données utilisateur
           _currentUser = user;
-
-          // Données du jour
           todayRevenue = todayData.total;
           todaySalesCount = todayData.count;
-
-          // Données du mois
           monthlyRevenue = monthlyData.total;
           monthlySalesCount = monthlyData.count;
-
-          // Moyenne quotidienne
           this.dailyAverage = dailyAverage;
-
           _isLoading = false;
         });
-
-        // Affichage optimisé des valeurs dans la console
-        print("👤 === DONNÉES UTILISATEUR CHARGÉES ===");
-        print("🧑‍💼 Utilisateur: ${user.name ?? 'N/A'}");
-        print("📊 === STATISTIQUES DE VENTES ===");
-        print("🌅 Aujourd'hui: $todaySalesCount ventes - ${formatCFA(todayData.total)}");
-        print("📅 Ce mois: $monthlySalesCount ventes - ${formatCFA(monthlyData.total)}");
-        print("📈 Moyenne quotidienne: ${formatCFA(dailyAverage)}");
-        print("🎯 Performance du jour: ${todayData.total > dailyAverage ? '✅ Au-dessus' : '❌ En-dessous'} de la moyenne");
-        print("📱 === INTERFACE MISE À JOUR ===");
       }
     } catch (e) {
       debugPrint("❌ Exception dans loadUserData: $e");
@@ -97,43 +113,31 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     }
   }
 
-// Fonction utilitaire pour formater les montants (à ajouter dans votre classe)
   String formatCFA(double amount) {
     return "${amount.toStringAsFixed(0)} CFA";
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-    _fadeAnimation = Tween<double>(begin: 0.0, end: 1.0).animate(
-      CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
-    );
-    _animationController.forward();
-  }
-
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
-  }
-
+  // Fonction principale de soumission avec impression
   Future<void> handleSaleSubmission(CartProvider cartProvider, List<dynamic> cartItems) async {
     if (cartItems.isEmpty || isSubmitting) return;
 
     setState(() => isSubmitting = true);
-
     HapticFeedback.lightImpact();
 
     try {
       List<Product> products = cartItems.cast<Product>();
-      final success = await submitSale(products); // Appel à votre fonction de soumission
+      final success = await submitSale(products);
 
       if (success) {
+        // Vider le panier
         cartProvider.clearCart();
+
+        // Impression automatique du ticket
+        await _printReceiptAutomatically(products);
+
+        // Recharger les données utilisateur
+        await loadUserData();
+
         _showSuccessNotification();
         HapticFeedback.heavyImpact();
       } else {
@@ -141,11 +145,41 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
         HapticFeedback.vibrate();
       }
     } catch (e) {
+      debugPrint('❌ Erreur lors de la soumission: $e');
       _showErrorNotification();
       HapticFeedback.vibrate();
     } finally {
       setState(() => isSubmitting = false);
     }
+  }
+
+  // Fonction privée pour l'impression automatique
+  Future<void> _printReceiptAutomatically(List<Product> products) async {
+    try {
+      final bool printed = await ReceiptPrinter.printReceipt(
+        products: products,
+        storeName: 'BOUTIQUE MODERNE',
+        storeAddress: 'Dakar, Sénégal',
+        cashierName: _currentUser?.name ?? 'Caissier',
+        transactionId: 'T${DateTime.now().millisecondsSinceEpoch}',
+        phoneNumber: '+221 77 123 45 67',
+      );
+
+      if (!printed) {
+        _showPrintErrorNotification();
+      } else {
+        // Notification de succès d'impression
+        _showPrintSuccessNotification();
+      }
+    } catch (e) {
+      debugPrint('❌ Erreur lors de l\'impression: $e');
+      _showPrintErrorNotification();
+    }
+  }
+
+  // Méthode pour réimprimer le dernier ticket
+  Future<void> reprintLastReceipt(List<Product> products) async {
+    await _printReceiptAutomatically(products);
   }
 
   void _showSuccessNotification() {
@@ -182,7 +216,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
                       ),
                     ),
                     Text(
-                      "La transaction a été confirmée avec succès",
+                      "Transaction confirmée et ticket imprimé",
                       style: TextStyle(
                         fontSize: 14,
                         color: Colors.white.withOpacity(0.9),
@@ -199,17 +233,8 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
         duration: const Duration(seconds: 4),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
-        action: SnackBarAction(
-          label: "Voir",
-          textColor: Colors.white,
-          onPressed: () {
-            // Navigation vers l'historique des ventes
-          },
-        ),
       ),
     );
-
-    // Notification système (optionnel)
     _showSystemNotification();
   }
 
@@ -276,10 +301,50 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     );
   }
 
+  void _showPrintSuccessNotification() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(Icons.print, color: Colors.white),
+            const SizedBox(width: 8),
+            Text("Ticket imprimé avec succès"),
+          ],
+        ),
+        backgroundColor: Colors.blue,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        margin: const EdgeInsets.all(16),
+      ),
+    );
+  }
+
+  void _showPrintErrorNotification() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Row(
+          children: [
+            Icon(Icons.print_disabled, color: Colors.white),
+            const SizedBox(width: 8),
+            Expanded(child: Text("Vente enregistrée mais erreur d'impression")),
+          ],
+        ),
+        backgroundColor: Colors.orange,
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        margin: const EdgeInsets.all(16),
+        action: SnackBarAction(
+          label: "Réessayer",
+          textColor: Colors.white,
+          onPressed: () => _initializePrinter(),
+        ),
+      ),
+    );
+  }
+
   void _showSystemNotification() {
-    // Ici vous pouvez ajouter une notification système
-    // En utilisant le package flutter_local_notifications
-    // Pour l'instant, on utilise juste un feedback système
     HapticFeedback.mediumImpact();
   }
 
@@ -303,6 +368,12 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         actions: [
+          // Bouton pour configurer l'imprimante
+          IconButton(
+            onPressed: () => _showPrinterConfigDialog(),
+            icon: Icon(Icons.print_rounded),
+            tooltip: 'Configurer imprimante',
+          ),
           if (cartItems.isNotEmpty)
             IconButton(
               onPressed: () => _showClearCartDialog(cartProvider),
@@ -315,17 +386,12 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
         opacity: _fadeAnimation,
         child: Column(
           children: [
-            // Header avec nombre d'articles
             if (cartItems.isNotEmpty) _buildCartHeader(cartItems, colors, text),
-
-            // Liste des articles
             Expanded(
               child: cartItems.isEmpty
                   ? _buildEmptyCart(colors, text)
                   : _buildCartList(cartItems, cartProvider, colors, text),
             ),
-
-            // Footer avec total et bouton de validation
             if (cartItems.isNotEmpty) _buildCartFooter(cartItems, total, cartProvider, colors, text),
           ],
         ),
@@ -333,6 +399,70 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     );
   }
 
+  // Dialog pour configurer l'imprimante
+  void _showPrinterConfigDialog() {
+    final TextEditingController ipController = TextEditingController();
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.print_rounded, color: Colors.blue),
+            const SizedBox(width: 8),
+            Text('Configuration Imprimante'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: ipController,
+              decoration: InputDecoration(
+                labelText: 'Adresse IP de l\'imprimante',
+                hintText: '192.168.1.100',
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Icon(Icons.info_outline, size: 16, color: Colors.grey),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Assurez-vous que l\'imprimante est connectée au réseau',
+                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text('Annuler'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              Navigator.pop(context);
+              final success = await ReceiptPrinter.connectPrinter(ipController.text);
+              if (success) {
+                _showPrintSuccessNotification();
+              } else {
+                _showPrintErrorNotification();
+              }
+            },
+            child: Text('Connecter'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // Méthodes de construction de l'interface (conservées telles quelles)
   Widget _buildCartHeader(List<dynamic> cartItems, ColorScheme colors, TextTheme text) {
     return Container(
       margin: const EdgeInsets.all(16),
@@ -395,7 +525,6 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
             ),
             textAlign: TextAlign.center,
           ),
-
         ],
       ),
     );

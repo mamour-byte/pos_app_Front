@@ -2,6 +2,9 @@ import 'package:flutter/material.dart';
 import '../core/theme/theme_notifier.dart';
 import 'package:easy_localization/easy_localization.dart';
 
+import '../views/pages/SubscriptionPlan.dart';
+import '../views/pages/SubscriptionStatusPage.dart';
+
 class SettingsDrawer extends StatelessWidget {
   const SettingsDrawer({super.key});
 
@@ -35,6 +38,31 @@ class SettingsDrawer extends StatelessWidget {
                 ],
               ),
               const Divider(height: 32),
+              Text("Abonnement".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              ListTile(
+                leading: const Icon(Icons.add_box),
+                title: const Text("Abonnement"),
+                subtitle: const Text("gerer votre abonemant",),
+                onTap: () {
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (_) =>  SubscriptionPage()),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const Icon(Icons.coffee_maker),
+                title: const Text("Etat "),
+                subtitle: const Text("gerer votre abonemant",),
+                onTap: () {
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (_) => const Subscriptionstatuspage()),
+                  );
+                },
+              ),
+              const SizedBox(height: 24),
               Text("Apparence".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

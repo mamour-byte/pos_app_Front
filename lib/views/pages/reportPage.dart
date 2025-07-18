@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import '../../models/sale.dart';
 import '../../models/saleData.dart';
 import '../../models/user.dart';
+import '../../services/products_services.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
 import '../auth/login.dart';
@@ -28,6 +29,20 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
   double monthlyRevenue = 0.0;
   int monthlySalesCount = 0;
   double dailyAverage = 0.0;
+  List<double> weeklySales = [];
+  List<double> monthlyRevenueData = [];
+  bool isLoadingMonthly = true;
+  final List<Color> _top7ProductColors = [
+    const Color(0xFF42A5F5), // Bleu un peu plus clair
+    const Color(0xFF66BB6A), // Vert
+    const Color(0xFFFFCA28), // Ambre/Jaune
+    const Color(0xFFEF5350), // Rouge
+    const Color(0xFFAB47BC), // Violet
+    const Color(0xFF26A69A), // Teal/Cyan
+    const Color(0xFFFFA726), // Orange
+  ];
+  List<Map<String, dynamic>> topProducts = [];
+  bool isLoadingTop = true;
 
 
   @override
@@ -39,6 +54,9 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
     );
     _animationController.forward();
     _loadData();
+    loadWeeklySalesData();
+    loadMonthlyRevenueData();
+    loadTopProducts();
   }
 
   @override
@@ -71,7 +89,6 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
     }
   }
 
-  // Version optimisée - Récupère tout en une seule fonction
   Future<void> loadUserData() async {
     if (!mounted) return;
     final userResponse = await getUserDetail();
@@ -79,14 +96,12 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
     setState(() => _isLoading = true);
 
     try {
-      // Récupération des données utilisateur et statistiques en parallèle
       final results = await Future.wait([
         getUserDetail(),
         getTodayTotalRevenue(),
         getMonthlyTotalRevenue(),
       ]);
 
-      // final userResponse = results[0];
       final todayData = results[1] as SalesData;
       final monthlyData = results[2] as SalesData;
 
@@ -106,12 +121,13 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
       }
 
       final user = userResponse.data as User;
-      final dailyAverage = monthlyData.total / 30;
+      final dailyAverage = monthlyData.total / monthlyData.count;
 
       if (mounted) {
         setState(() {
           // Données utilisateur
           _currentUser = user;
+
 
           // Données du jour
           _todayRevenue = todayData.total;
@@ -122,7 +138,7 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
           monthlySalesCount = monthlyData.count;
 
           // Moyenne quotidienne
-          this.dailyAverage = dailyAverage;
+          this.dailyAverage = dailyAverage as double;
 
           _isLoading = false;
         });
@@ -133,6 +149,110 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
       if (mounted) setState(() => _isLoading = false);
     }
   }
+  Future<void> loadWeeklySalesData() async {
+    final response = await getWeeklySalesSummary();
+
+    if (response.error == null) {
+      final data = response.data as Map<String, dynamic>?;
+
+      final List<dynamic> days = data?['days'] ?? [];
+
+      setState(() {
+        weeklySales = days.map((e) => (e as num).toDouble()).toList();
+        _isLoading = false;
+      });
+    } else {
+      setState(() {
+        _isLoading = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Erreur: ${response.error}")),
+      );
+    }
+  }
+
+  Future<void> loadMonthlyRevenueData() async {
+    final response = await getMonthlyRevenueSummary();
+
+    if (response.error == null) {
+      final data = response.data as Map<String, dynamic>?;
+      final List<dynamic> months = data?['revenues'] ?? [];
+
+      setState(() {
+        monthlyRevenueData = months.map((e) => (e as num).toDouble()).toList();
+        isLoadingMonthly = false;
+      });
+    } else {
+      setState(() {
+        isLoadingMonthly = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text("Erreur: ${response.error}")),
+      );
+    }
+  }
+
+
+  Future<void> loadTopProducts() async {
+    debugPrint("➡️ loadTopProducts (7 couleurs): DÉBUT.");
+    setState(() => isLoadingTop = true);
+
+    final response = await getTopSellingProducts();
+
+    if (!mounted) {
+      debugPrint("⬅️ loadTopProducts: Widget non monté. Abandon.");
+      return;
+    }
+    if (response.error == null && response.data != null) {
+      if (response.data is Map<String, dynamic>) {
+        final Map<String, dynamic> dataMap = response.data as Map<String, dynamic>;
+        if (dataMap.containsKey("topProducts") && dataMap["topProducts"] is List) {
+          final List<dynamic> productsApiList = dataMap["topProducts"] as List<dynamic>;
+
+          if (productsApiList.isEmpty) {
+            setState(() => { topProducts = [], isLoadingTop = false });
+          } else {
+            List<Map<String, dynamic>> processedProducts = [];
+            for (int i = 0; i < productsApiList.length; i++) {
+              var productDataFromApi = productsApiList[i];
+              if (productDataFromApi is Map<String, dynamic>) {
+                final String? name = productDataFromApi['name'] as String?;
+                final int? quantity = (productDataFromApi['quantity'] as num?)?.toInt();
+
+                if (name != null && quantity != null) {
+                  final Color color = _top7ProductColors[i % _top7ProductColors.length];
+
+                  processedProducts.add({
+                    'name': name,
+                    'quantity_sold': quantity,
+                    'color': color,
+                  });
+                }
+              }
+            }
+            setState(() {
+              topProducts = processedProducts;
+              isLoadingTop = false;
+            });
+          }
+        } else {
+          debugPrint("  ERREUR: Clé 'topProducts' introuvable ou n'est pas une liste.");
+          setState(() => { topProducts = [], isLoadingTop = false });
+        }
+      } else {
+        debugPrint("  ERREUR: response.data n'est pas une Map.");
+        setState(() => { topProducts = [], isLoadingTop = false });
+      }
+    } else {
+      debugPrint("  ERREUR API ou données null: ${response.error}");
+      setState(() => { topProducts = [], isLoadingTop = false });
+    }
+    debugPrint("⬅️ loadTopProducts (7 couleurs): FIN. topProducts: ${topProducts.length} éléments.");
+  }
+
+
+
+
   void _navigateToLogin() {
     Navigator.pushReplacement(
       context,
@@ -175,10 +295,6 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // En-tête avec période sélectionnée
-              _buildPeriodSelector(colors, text),
-              const SizedBox(height: 20),
-
               // Statistiques principales
               _buildEnhancedStatsSummary(colors, text),
               const SizedBox(height: 32),
@@ -196,53 +312,10 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
               const SizedBox(height: 32),
 
               // Métriques de performance
-              _buildPerformanceMetrics(colors, text),
+              // _buildPerformanceMetrics(colors, text),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _buildPeriodSelector(ColorScheme colors, TextTheme text) {
-    const periods = ['Semaine', 'Mois', 'Année'];
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: colors.surfaceVariant,
-        borderRadius: BorderRadius.circular(25),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: periods.asMap().entries.map((entry) {
-          final index = entry.key;
-          final period = entry.value;
-          final isSelected = selectedPeriod == index;
-
-          return GestureDetector(
-            onTap: () {
-              setState(() {
-                selectedPeriod = index;
-              });
-            },
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                color: isSelected ? colors.primary : Colors.transparent,
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                period,
-                style: text.bodyMedium?.copyWith(
-                  color: isSelected ? colors.onPrimary : colors.onSurfaceVariant,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                ),
-              ),
-            ),
-          );
-        }).toList(),
       ),
     );
   }
@@ -262,8 +335,8 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
         "value": monthlySalesCount.toString(),
         "change": "+2.4%",
         "positive": true,
-        "icon": Icons.sell_outlined,
-        "color": Colors.purple
+        "icon": Icons.shopping_cart_rounded,
+        "color": Colors.orange
       },
       {
         "title": "Revenus/M",
@@ -279,7 +352,7 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
         "change": "-1.7%",
         "positive": false,
         "icon": Icons.attach_money_outlined,
-        "color": Colors.green
+        "color": Colors.blue
       },
     ];
 
@@ -389,6 +462,16 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
   }
 
   Widget _buildSalesChart(ColorScheme colors, TextTheme text) {
+    List<FlSpot> spots = [];
+
+    if (weeklySales.isNotEmpty) {
+      spots = weeklySales.asMap().entries.map((entry) {
+        return FlSpot(entry.key.toDouble(), entry.value);
+      }).toList();
+    } else {
+      spots = [];
+    }
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -422,7 +505,16 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
           const SizedBox(height: 20),
           SizedBox(
             height: 200,
-            child: LineChart(
+            child: weeklySales.isEmpty && !_isLoading
+                ? Center(
+              child: _isLoading
+                  ? const CircularProgressIndicator()
+                  : Text(
+                "Aucune donnée de vente disponible pour la semaine.",
+                style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            )
+                : LineChart(
               LineChartData(
                 gridData: FlGridData(
                   show: true,
@@ -438,17 +530,21 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      getTitlesWidget: (value, _) {
+                      getTitlesWidget: (value, meta) {
                         const days = ["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"];
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            days[value.toInt()],
-                            style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                          ),
-                        );
+                        if (value.toInt() >= 0 && value.toInt() < days.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              days[value.toInt()],
+                              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          );
+                        }
+                        return const Text('');
                       },
                       interval: 1,
+                      // reservedSize: 30, // Ajustement si nécessaire
                     ),
                   ),
                   leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
@@ -483,17 +579,11 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
                         end: Alignment.bottomCenter,
                       ),
                     ),
-                    spots: const [
-                      FlSpot(0, 3),
-                      FlSpot(1, 5),
-                      FlSpot(2, 4),
-                      FlSpot(3, 7),
-                      FlSpot(4, 6),
-                      FlSpot(5, 8),
-                      FlSpot(6, 5),
-                    ],
+                    spots: spots,
                   ),
                 ],
+                minX: 0,
+                maxX: weeklySales.isNotEmpty ? (weeklySales.length - 1).toDouble() : 6,
               ),
             ),
           ),
@@ -502,7 +592,51 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
     );
   }
 
+
   Widget _buildRevenueChart(ColorScheme colors, TextTheme text) {
+    if (isLoadingMonthly) {
+      return Container(
+        height: 280,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: colors.outline.withOpacity(0.1)),
+        ),
+        child: const Center(child: CircularProgressIndicator()),
+      );
+    }
+
+
+    if (monthlyRevenueData.isEmpty) {
+      return Container(
+        height: 280,
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: colors.outline.withOpacity(0.1)),
+        ),
+        child: Center(
+          child: Text(
+            "Aucune donnée de revenu mensuel disponible.",
+            style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          ),
+        ),
+      );
+    }
+
+    double maxY = 0;
+    // Utilisation de monthlyRevenueData
+    if (monthlyRevenueData.isNotEmpty) {
+      maxY = monthlyRevenueData.reduce((a, b) => a > b ? a : b);
+    }
+    maxY = maxY * 1.1;
+    if (maxY == 0) maxY = 10;
+
+    final List<String> displayMonths = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
@@ -514,30 +648,26 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Revenus Mensuels', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-          Text('Comparaison avec l\'année précédente', style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+
           const SizedBox(height: 20),
           SizedBox(
             height: 200,
             child: BarChart(
               BarChartData(
                 alignment: BarChartAlignment.spaceAround,
-                barGroups: List.generate(6, (index) {
+                maxY: maxY,
+                // Utilisation de monthlyRevenueData
+                barGroups: monthlyRevenueData.asMap().entries.map((entry) {
+                  int index = entry.key;
+                  double revenueValue = entry.value;
+
                   return BarChartGroupData(
                     x: index,
                     barRods: [
                       BarChartRodData(
-                        toY: (index + 1) * 2.0,
+                        toY: revenueValue,
                         color: colors.primary,
-                        width: 12,
-                        borderRadius: const BorderRadius.only(
-                          topLeft: Radius.circular(4),
-                          topRight: Radius.circular(4),
-                        ),
-                      ),
-                      BarChartRodData(
-                        toY: (index + 1) * 1.5,
-                        color: colors.primary.withOpacity(0.3),
-                        width: 12,
+                        width: 16,
                         borderRadius: const BorderRadius.only(
                           topLeft: Radius.circular(4),
                           topRight: Radius.circular(4),
@@ -545,24 +675,40 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
                       ),
                     ],
                   );
-                }),
+                }).toList(),
                 titlesData: FlTitlesData(
                   bottomTitles: AxisTitles(
                     sideTitles: SideTitles(
                       showTitles: true,
-                      getTitlesWidget: (value, _) {
-                        const months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin'];
-                        return Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Text(
-                            months[value.toInt()],
-                            style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                          ),
-                        );
+                      getTitlesWidget: (value, meta) {
+                        final int index = value.toInt();
+                        if (index >= 0 && index < displayMonths.length) {
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 8.0),
+                            child: Text(
+                              displayMonths[index],
+                              style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                          );
+                        }
+                        return const Text('');
                       },
+                      reservedSize: 30,
+                      interval: 1,
                     ),
                   ),
-                  leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                  leftTitles: AxisTitles(
+                      sideTitles: SideTitles(
+                          showTitles: true,
+                          reservedSize: 40,
+                          getTitlesWidget: (value, meta) {
+                            if (value == 0 && meta.min != 0) return const Text(''); // Ne pas afficher 0 sauf si c'est le min
+                            if (value == meta.max && monthlyRevenueData.isNotEmpty) return const Text('');
+
+                            return Text('${value.toInt()}', style: text.bodySmall);
+                          }
+                      )
+                  ),
                   topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
                   rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
                 ),
@@ -581,18 +727,20 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
             ),
           ),
           const SizedBox(height: 16),
+
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              _buildLegendItem('Cette année', colors.primary, text),
-              const SizedBox(width: 20),
-              _buildLegendItem('Année précédente', colors.primary.withOpacity(0.3), text),
+              _buildLegendItem('Revenus actuels', colors.primary, text),
             ],
           ),
         ],
       ),
     );
   }
+
+
+
 
   Widget _buildLegendItem(String label, Color color, TextTheme text) {
     return Row(
@@ -612,16 +760,72 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildProductAnalysis(ColorScheme colors, TextTheme text) {
-    final products = [
-      {"name": "Smartphone Pro", "count": 30.0, "color": Colors.blue, "revenue": "450K F"},
-      {"name": "Laptop Gaming", "count": 24.0, "color": Colors.green, "revenue": "380K F"},
-      {"name": "Écouteurs", "count": 20.0, "color": Colors.orange, "revenue": "120K F"},
-      {"name": "Tablette", "count": 16.0, "color": Colors.purple, "revenue": "180K F"},
-      {"name": "Montre", "count": 10.0, "color": Colors.teal, "revenue": "70K F"},
-    ];
 
-    final total = products.fold<double>(0, (sum, item) => sum + (item['count'] as double));
+  Widget _buildProductAnalysis(ColorScheme colors, TextTheme text) {
+    Widget header = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Analyse des Produits', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+        Text('Top des ventes par quantité', style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+        const SizedBox(height: 16),
+      ],
+    );
+
+    if (isLoadingTop) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          Container(
+            height: 250,
+            child: const Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      );
+    }
+
+    if (topProducts.isEmpty) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          header,
+          Container(
+            height: 100,
+            child: Center(
+              child: Text(
+                "Aucune donnée sur les meilleurs produits disponible.",
+                style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    double totalQuantity = topProducts.fold(0.0, (sum, item) => sum + (item['quantity_sold'] as int? ?? 0).toDouble());
+
+    //  PieChart
+    // ... dans _buildProductAnalysis ...
+
+    List<PieChartSectionData> pieChartSections = topProducts.asMap().entries.map((entry) {
+      Map<String, dynamic> product = entry.value;
+
+      final double value = (product['quantity_sold'] as int? ?? 0).toDouble();
+      final Color sectionColor = product['color'] as Color? ?? Colors.grey; // Utilise la couleur assignée
+
+      // ... (calcul du pourcentage, etc.)
+
+      return PieChartSectionData(
+        color: sectionColor,
+        value: value,
+        // title: '${percentage.toStringAsFixed(0)}%',
+        titleStyle: text.labelSmall?.copyWith(
+          fontWeight: FontWeight.bold,
+          color: Colors.white, // Assurez-vous que cela contraste bien avec vos 7 couleurs
+        ),
+      );
+    }).toList();
+
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -633,83 +837,64 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Analyse des Produits', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
-          Text('Top 5 des ventes', style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+          header,
+          SizedBox(
+            height: 180,
+            child: PieChart(
+              PieChartData(
+                sections: pieChartSections,
+                sectionsSpace: 2,
+                centerSpaceRadius: 40,
+              ),
+            ),
+          ),
           const SizedBox(height: 20),
-          Row(
-            children: [
-              Expanded(
-                flex: 2,
-                child: SizedBox(
-                  height: 200,
-                  child: PieChart(
-                    PieChartData(
-                      sections: products.map((p) {
-                        final percentage = ((p['count'] as double) / total) * 100;
-                        return PieChartSectionData(
-                          value: p['count'] as double,
-                          title: "${percentage.toStringAsFixed(1)}%",
-                          color: p['color'] as Color,
-                          radius: 50,
-                          titleStyle: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        );
-                      }).toList(),
-                      sectionsSpace: 2,
-                      centerSpaceRadius: 40,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 20),
-              Expanded(
-                flex: 3,
-                child: Column(
-                  children: products.map((p) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
-                              color: p['color'] as Color,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  p['name'] as String,
-                                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
-                                ),
-                                Text(
-                                  "${p['count']} ventes • ${p['revenue']}",
-                                  style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+
+          // Légende des produits
+          ListView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: topProducts.length,
+            itemBuilder: (context, index) {
+              final product = topProducts[index];
+              final String productName = product['name'] as String? ?? 'Inconnu';
+              final int quantitySold = product['quantity_sold'] as int? ?? 0;
+              final Color productColor = product['color'] as Color? ?? Colors.grey;
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8.0),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 16,
+                      height: 16,
+                      decoration: BoxDecoration(
+                        color: productColor,
+                        // shape: BoxShape.rectangle, // ou .circle
+                        borderRadius: BorderRadius.circular(4), // Si rectangle
                       ),
-                    );
-                  }).toList(),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '$productName ($quantitySold)',
+                        style: text.bodyMedium,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
+              );
+            },
           ),
         ],
       ),
     );
   }
 
+
+/*
   Widget _buildPerformanceMetrics(ColorScheme colors, TextTheme text) {
     final metrics = [
       {'title': 'Taux de conversion', 'value': '3.2%', 'target': '4.0%'},
@@ -768,5 +953,6 @@ class _ReportPageState extends State<ReportPage> with TickerProviderStateMixin {
         ],
       ),
     );
-  }
+  }*/
+
 }

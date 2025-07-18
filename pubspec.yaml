@@ -40,12 +40,15 @@ dependencies:
   google_fonts: ^6.1.0
   expandable_page_view: ^1.0.17
   provider: ^6.0.0
-  flutter_launcher_icons: ^0.13.1
+  flutter_launcher_icons: ^0.10.0
   easy_localization: ^3.0.3
   shared_preferences: ^2.5.0
   flutter_secure_storage: ^9.0.0
   fl_chart: ^0.64.0
   lottie: ^3.1.0
+  webview_flutter: ^4.7.0
+  esc_pos_utils: ^1.0.0
+  esc_pos_printer_th: ^0.0.6
 
 flutter_launcher_icons:
   android: true

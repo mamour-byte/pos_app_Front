@@ -4,6 +4,7 @@ import '../../core/theme/custom_loader.dart';
 import '../../models/sale.dart';
 import '../../models/saleData.dart';
 import '../../models/user.dart';
+import '../../services/products_services.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
 import '../../widgets/setting_page.dart';
@@ -29,6 +30,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   double dailyAverage = 0.0;
   List<Sale> _recentSales = [];
   int _visibleCount = 12;
+  int totalProducts = 0;
 
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
@@ -39,6 +41,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     super.initState();
     _initializeAnimations();
     _loadData();
+    loadProductCount();
   }
 
   void _initializeAnimations() {
@@ -87,6 +90,16 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       debugPrint("Erreur lors du chargement des ventes : $e");
     }
   }
+
+
+
+  void loadProductCount() async {
+    final count = await getProductCount();
+    setState(() {
+      totalProducts = count;
+    });
+  }
+
 
   // Version optimisée - Récupère tout en une seule fonction
   Future<void> loadUserData() async {
@@ -392,7 +405,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         return Align(
           alignment: Alignment.centerRight,
           child: FractionallySizedBox(
-            widthFactor: 0.8,
+            widthFactor: 0.7,
             child: SlideTransition(
               position: slide,
               child: const SettingsDrawer(),
@@ -445,7 +458,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      "Revenus d'aujourd'hui",
+                      "Revenues d'aujourd'hui",
                       style: text.bodyMedium?.copyWith(
                         color: colors.onPrimaryContainer.withOpacity(0.8),
                       ),
@@ -533,7 +546,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   List<Widget> buildStatCards(ColorScheme colors, TextTheme text) {
     final stats = [
       {"title": "Ventes/J".tr(), "value": todaySalesCount.toString(), "icon": Icons.sell_outlined},
-      {"title": "Produits".tr(), "value": monthlySalesCount.toString(), "icon": Icons.inventory_2_outlined},
+      {"title": "Produits".tr(), "value": totalProducts.toString(), "icon": Icons.inventory_2_outlined},
       {"title": "Ventes/M".tr(), "value": monthlySalesCount.toString(), "icon": Icons.shopping_cart},
     ];
 

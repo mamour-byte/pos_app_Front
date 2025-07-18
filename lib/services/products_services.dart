@@ -134,3 +134,51 @@ Future<bool> archiveProduct(String productId) async {
 }
 
 
+Future<APIResponse> getTopSellingProducts() async {
+  APIResponse apiResponse = APIResponse();
+
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+
+    final response = await http.get(
+      Uri.parse('$baseURL/products/top-products'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      apiResponse.data = jsonDecode(response.body);
+    } else {
+      apiResponse.error = "Erreur ${response.statusCode}";
+    }
+  } catch (e) {
+    apiResponse.error = "Erreur de connexion: $e";
+  }
+
+  return apiResponse;
+}
+
+Future<int> getProductCount() async {
+  final prefs = await SharedPreferences.getInstance();
+  final token = prefs.getString('token');
+
+  final response = await http.get(
+    Uri.parse('$baseURL/products/count'),
+    headers: {
+      'Authorization': 'Bearer $token',
+      'Accept': 'application/json',
+    },
+  );
+
+  if (response.statusCode == 200) {
+    final json = jsonDecode(response.body);
+    return json['total'] ?? 0;
+  } else {
+    print("Erreur récupération du nombre de produits: ${response.body}");
+    return 0;
+  }
+}
+

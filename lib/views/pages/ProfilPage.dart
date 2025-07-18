@@ -4,6 +4,7 @@ import '../../core/theme/custom_loader.dart';
 import '../../models/user.dart';
 import '../../services/user_services.dart';
 import '../auth/login.dart';
+import 'SubscriptionPlan.dart';
 
 class ProfilPage extends StatelessWidget {
   const ProfilPage({super.key});
@@ -200,6 +201,7 @@ class ProfilPage extends StatelessWidget {
       colors: colors,
       text: text,
       children: [
+        const SizedBox(height: 8),
         _buildActionTile(
           context,
           icon: Icons.edit_outlined,
@@ -220,6 +222,7 @@ class ProfilPage extends StatelessWidget {
           isDestructive: true,
           onTap: () => _showLogoutDialog(context),
         ),
+
       ],
     );
   }

@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/api_response.dart';
 import '../models/sale.dart';
 import '../models/product.dart';
 import '../constant.dart';
@@ -286,4 +286,71 @@ Future<SalesData> getMonthlyTotalRevenue() async {
         print("❌ Erreur inattendue dans getMonthlyTotalRevenue : $e");
         throw Exception("Erreur inattendue (Month) : $e");
       }
+}
+
+
+  Future<APIResponse> getWeeklySalesSummary() async {
+    APIResponse apiResponse = APIResponse();
+
+    try {
+      SharedPreferences prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString('token');
+
+      if (token == null) {
+        apiResponse.error = "Token non trouvé. Veuillez vous reconnecter.";
+        return apiResponse;
+      }
+
+      final response = await http.get(
+        Uri.parse(salesWeeklyURL), // Exemple: "$baseURL/sales/weekly-summary"
+        headers: {
+          'Authorization': 'Bearer $token',
+          'Accept': 'application/json',
+        },
+      );
+
+      print("📊 Weekly Sales: ${response.statusCode}");
+      print("📦 Body: ${response.body}");
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        apiResponse.data = data; // `data['days']` contiendra les montants
+      } else {
+        final body = jsonDecode(response.body);
+        apiResponse.error = body['message'] ?? 'Erreur serveur';
+      }
+    } catch (e) {
+      print("❌ Erreur getWeeklySalesSummary: $e");
+      apiResponse.error = "Erreur réseau ou interne.";
+    }
+
+    return apiResponse;
+  }
+
+
+Future<APIResponse> getMonthlyRevenueSummary() async {
+  APIResponse apiResponse = APIResponse();
+
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    final token = prefs.getString('token');
+
+    final response = await http.get(
+      Uri.parse('$baseURL/sales/monthly-revenue-summary'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+
+    if (response.statusCode == 200) {
+      apiResponse.data = jsonDecode(response.body);
+    } else {
+      apiResponse.error = "Erreur ${response.statusCode}";
+    }
+  } catch (e) {
+    apiResponse.error = "Erreur de connexion: $e";
+  }
+
+  return apiResponse;
 }

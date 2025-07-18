@@ -87,6 +87,9 @@ Future<APIResponse> registerUser({
       }),
     );
 
+    print('REGISTER Statut CODE: ${response.statusCode}');
+    print('REGISTER BODY: ${response.body}');
+
     if (response.statusCode == 201) {
       // ✅ Inscription réussie
       apiResponse.data = jsonDecode(response.body);

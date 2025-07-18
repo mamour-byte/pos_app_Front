@@ -9,6 +9,7 @@ const productsURL = baseURL + '/products';
 const salesURL = baseURL + '/sales';
 const salesTodayURL = baseURL + '/sales/today-total';
 const updateProfileURL = baseURL + '/auth/update-profile';
+const salesWeeklyURL = baseURL + '/sales/weekly-summary';
 
 
 // --------------ERROR----------------------
