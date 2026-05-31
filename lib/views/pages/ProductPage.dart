@@ -1,30 +1,35 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pos_app/models/product.dart';
+import '../../core/layout/responsive_breakpoints.dart';
 import '../../core/theme/custom_loader.dart';
-import '../../models/product.dart';
-import '../../provider/CartProvider.dart';
-import '../../services/products_services.dart';
+import '../../domain/entities/product.dart' as entity;
+import '../../presentation/providers/product/product_state.dart';
+import '../../presentation/providers/providers.dart';
+import '../../provider/app_providers.dart';
 import 'crud/add_product.dart';
 
-class ProductPage extends StatefulWidget {
+class ProductPage extends ConsumerStatefulWidget {
   const ProductPage({super.key});
 
   @override
-  State<ProductPage> createState() => _ProductPageState();
+  ConsumerState<ProductPage> createState() => _ProductPageState();
 }
 
-class _ProductPageState extends State<ProductPage> {
+class _ProductPageState extends ConsumerState<ProductPage> {
   final TextEditingController _searchController = TextEditingController();
-  late Future<List<Product>> _futureProducts;
-  List<Product> _allProducts = [];
-  List<Product> _filteredProducts = [];
+
+  List<entity.Product> _filteredProducts = [];
   bool _isRefreshing = false;
 
   @override
   void initState() {
     super.initState();
-    _futureProducts = _loadProducts();
     _searchController.addListener(_onSearchChanged);
+    // Chargement initial via Riverpod
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(productProvider.notifier).loadProducts();
+    });
   }
 
   @override
@@ -34,32 +39,11 @@ class _ProductPageState extends State<ProductPage> {
     super.dispose();
   }
 
-  Future<List<Product>> _loadProducts() async {
-    final start = DateTime.now();
-
-    final response = await getProducts();
-
-    // Attendre minimum 2 secondes
-    final elapsed = DateTime.now().difference(start);
-    final remaining = Duration(seconds: 2) - elapsed;
-    if (remaining > Duration.zero) {
-      await Future.delayed(remaining);
-    }
-
-    if (response.error == null) {
-      _allProducts = response.data as List<Product>;
-      _filteredProducts = _allProducts;
-    } else {
-      throw Exception(response.error);
-    }
-
-    return _filteredProducts;
-  }
-
   void _onSearchChanged() {
     final query = _searchController.text.toLowerCase();
+    final state = ref.read(productProvider);
     setState(() {
-      _filteredProducts = _allProducts
+      _filteredProducts = state.products
           .where((p) => p.name.toLowerCase().contains(query))
           .toList();
     });
@@ -67,104 +51,87 @@ class _ProductPageState extends State<ProductPage> {
 
   Future<void> _refreshProducts() async {
     if (_isRefreshing) return;
-
-    setState(() {
-      _isRefreshing = true;
-    });
-
-    try {
-      setState(() {
-        _futureProducts = _loadProducts();
-      });
-    } finally {
-      setState(() {
-        _isRefreshing = false;
-      });
-    }
+    setState(() => _isRefreshing = true);
+    await ref.read(productProvider.notifier).loadProducts();
+    if (mounted) setState(() => _isRefreshing = false);
   }
 
-  void _addToCart(Product product) {
-    Provider.of<CartProvider>(context, listen: false).addToCart(product);
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Row(
-          children: [
-            Icon(Icons.check_circle, color: Colors.white, size: 20),
-            SizedBox(width: 8),
-            Expanded(child: Text('${product.name} ajouté au panier')),
-          ],
-        ),
-        backgroundColor: Colors.green,
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 2),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
+  void _addToCart(entity.Product product) {
+    final cartProduct = Product(
+      id: product.id,
+      name: product.name,
+      price: product.price,
+      stock: product.stock,
+      isActive: !product.isArchived,
+      companyId: product.companyId,
+      createdAt: DateTime.now(),
+    );
+    ref.read(cartProvider.notifier).addToCart(cartProduct);
+    _showSnackBar(
+      message: '${product.name} ajoute au panier',
+      backgroundColor: Colors.green,
+      icon: Icons.check_circle,
     );
   }
 
-  Future<void> _deleteProduct(Product product) async {
+  Future<void> _deleteProduct(entity.Product product) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: Row(
-          children: [
+          children: const [
             Icon(Icons.warning_amber_rounded, color: Colors.orange, size: 24),
             SizedBox(width: 8),
-            Text('Confirmer la suppression'),
+            Expanded(child: Text('Confirmer la suppression')),
           ],
         ),
-        content: Text('Êtes-vous sûr de vouloir désactiver le produit "${product.name}" ?'),
+        content: Text(
+          'Etes-vous sur de vouloir desactiver le produit "${product.name}" ?',
+        ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text('Annuler'),
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Annuler'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () => Navigator.pop(dialogContext, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: Text('Supprimer', style: TextStyle(color: Colors.white)),
+            child: const Text('Supprimer', style: TextStyle(color: Colors.white)),
           ),
         ],
       ),
     );
 
-    if (confirmed == true) {
-      final success = await archiveProduct(product.id);
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white, size: 20),
-                SizedBox(width: 8),
-                Text("Produit désactivé avec succès"),
-              ],
-            ),
-            backgroundColor: Colors.green,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-        );
-        _refreshProducts();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                Icon(Icons.error, color: Colors.white, size: 20),
-                SizedBox(width: 8),
-                Text("Échec de la désactivation"),
-              ],
-            ),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-          ),
-        );
-      }
-    }
+    if (confirmed != true) return;
+
+    final success = await ref.read(productProvider.notifier).archiveProduct(product.id);
+    _showSnackBar(
+      message: success ? 'Produit desactive avec succes' : 'Echec de la desactivation',
+      backgroundColor: success ? Colors.green : Colors.red,
+      icon: success ? Icons.check_circle : Icons.error,
+    );
+  }
+
+  void _showSnackBar({
+    required String message,
+    required Color backgroundColor,
+    required IconData icon,
+  }) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        backgroundColor: backgroundColor,
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        content: Row(
+          children: [
+            Icon(icon, color: Colors.white, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text(message)),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -175,7 +142,10 @@ class _ProductPageState extends State<ProductPage> {
     return Scaffold(
       backgroundColor: colors.surface,
       appBar: AppBar(
-        title: Text("Produits", style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
+        title: Text(
+          'Produits',
+          style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
+        ),
         centerTitle: true,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
@@ -184,12 +154,12 @@ class _ProductPageState extends State<ProductPage> {
           IconButton(
             onPressed: _isRefreshing ? null : _refreshProducts,
             icon: _isRefreshing
-                ? SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-                : Icon(Icons.refresh_rounded),
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh_rounded),
             tooltip: 'Actualiser',
           ),
         ],
@@ -200,30 +170,59 @@ class _ProductPageState extends State<ProductPage> {
             context,
             MaterialPageRoute(builder: (_) => const AddProduct()),
           );
-          if (result == true) _refreshProducts();
+          if (result == true) {
+            _refreshProducts();
+          }
         },
-        icon: Icon(Icons.add_rounded),
-        label: Text("Nouveau produit"),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Nouveau produit'),
         backgroundColor: colors.primary,
         foregroundColor: colors.onPrimary,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         elevation: 3,
       ),
-      body: RefreshIndicator(
-        onRefresh: _refreshProducts,
-        child: CustomScrollView(
-          slivers: [
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                child: _buildSearchBar(colors),
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final pagePadding = ResponsiveBreakpoints.pagePaddingForWidth(
+            constraints.maxWidth,
+          );
+          final maxContentWidth = ResponsiveBreakpoints.contentMaxWidth(
+            constraints.maxWidth,
+          );
+
+          return RefreshIndicator(
+            onRefresh: _refreshProducts,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxContentWidth),
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        pagePadding.left,
+                        8,
+                        pagePadding.right,
+                        16,
+                      ),
+                      child: _buildSearchBar(colors),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          pagePadding.left,
+                          0,
+                          pagePadding.right,
+                          0,
+                        ),
+                        child: _buildProductsView(maxContentWidth),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-            SliverFillRemaining(
-              child: _buildProductsList(),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -238,55 +237,92 @@ class _ProductPageState extends State<ProductPage> {
       child: TextField(
         controller: _searchController,
         decoration: InputDecoration(
-          hintText: "Rechercher un produit...",
-          prefixIcon: Icon(Icons.search_rounded, color: colors.onSurfaceVariant),
+          hintText: 'Rechercher un produit...',
+          prefixIcon: Icon(
+            Icons.search_rounded,
+            color: colors.onSurfaceVariant,
+          ),
           suffixIcon: _searchController.text.isNotEmpty
               ? IconButton(
-            icon: Icon(Icons.clear_rounded, color: colors.onSurfaceVariant),
-            onPressed: () {
-              _searchController.clear();
-            },
-          )
+                  icon: Icon(
+                    Icons.clear_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                  onPressed: _searchController.clear,
+                )
               : null,
           filled: false,
           border: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 12,
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildProductsList() {
-    return FutureBuilder<List<Product>>(
-      future: _futureProducts,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return Center(child: CustomLoader());
-        } else if (snapshot.hasError) {
-          return _buildErrorState(snapshot.error.toString());
-        }
+  Widget _buildProductsView(double width) {
+    final state = ref.watch(productProvider);
 
-        final products = _filteredProducts;
-        if (products.isEmpty) {
-          return _buildEmptyState();
-        }
+    if (state.isLoading) {
+      return const Center(child: CustomLoader());
+    }
 
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: ListView.separated(
-            physics: AlwaysScrollableScrollPhysics(),
+    if (state.status == ProductStatus.error) {
+      return _buildScrollableState(
+        child: _buildErrorState(state.error ?? 'Erreur inconnue'),
+      );
+    }
+
+    // Sync filtered list when state changes and no search active
+    final products = _searchController.text.isEmpty
+        ? state.products
+        : _filteredProducts;
+
+    if (products.isEmpty) {
+      return _buildScrollableState(child: _buildEmptyState());
+    }
+
+        final layout = ResponsiveBreakpoints.ofWidth(width);
+        if (layout == ResponsiveLayoutSize.mobile) {
+          return ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.only(bottom: 96),
             itemCount: products.length,
-            separatorBuilder: (_, __) => SizedBox(height: 12),
-            itemBuilder: (context, index) => _buildProductCard(products[index]),
-          ),
-        );
-      },
-    );
-  }
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) =>
+                _buildProductCard(products[index], layout: layout),
+          );
+        }
 
-  Widget _buildProductCard(Product product) {
+        final crossAxisCount = layout == ResponsiveLayoutSize.tablet ? 2 : 3;
+        final childAspectRatio = layout == ResponsiveLayoutSize.tablet
+            ? 1.3
+            : 1.15;
+
+        return GridView.builder(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 96),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: crossAxisCount,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 16,
+            childAspectRatio: childAspectRatio,
+          ),
+          itemCount: products.length,
+          itemBuilder: (context, index) =>
+              _buildProductCard(products[index], layout: layout),
+        );
+      }
+
+  Widget _buildProductCard(
+    entity.Product product, {
+    required ResponsiveLayoutSize layout,
+  }) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final isGridCard = layout != ResponsiveLayoutSize.mobile;
 
     return Card(
       elevation: 0,
@@ -299,91 +335,155 @@ class _ProductPageState extends State<ProductPage> {
         onTap: () => _addToCart(product),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 48,
-                height: 48,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(
-                  Icons.shopping_bag_outlined,
-                  color: colors.onPrimaryContainer,
-                  size: 24,
-                ),
-              ),
-              SizedBox(width: 16),
-              Expanded(
-                child: Column(
+          child: isGridCard
+              ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      product.name,
-                      style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(Icons.attach_money_rounded, size: 16, color: colors.primary),
-                        Text(
-                          "${product.price.toStringAsFixed(0)} F CFA",
-                          style: text.bodyMedium?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                        SizedBox(width: 16),
-                        Icon(Icons.inventory_2_outlined, size: 16, color: colors.onSurfaceVariant),
-                        Text(
-                          "Stock: ${product.stock}",
-                          style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
-                        ),
+                        _buildProductIcon(colors),
+                        const Spacer(),
+                        _buildProductMenu(product, colors),
                       ],
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      product.name,
+                      style: text.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildProductMeta(product, colors, text),
+                    const Spacer(),
+                    const SizedBox(height: 16),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.icon(
+                        onPressed: () => _addToCart(product),
+                        icon: const Icon(Icons.add_shopping_cart_outlined),
+                        label: const Text('Ajouter au panier'),
+                      ),
                     ),
                   ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildProductIcon(colors),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            product.name,
+                            style: text.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 8),
+                          _buildProductMeta(product, colors, text),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    _buildProductMenu(product, colors),
+                  ],
                 ),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (value) async {
-                  if (value == 'edit') {
-                    _showEditProductDialog(product);
-                  } else if (value == 'delete') {
-                    await _deleteProduct(product);
-                  }
-                },
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: 'edit',
-                    child: Row(
-                      children: [
-                        Icon(Icons.edit_outlined, size: 20),
-                        SizedBox(width: 12),
-                        Text('Modifier'),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline, size: 20, color: Colors.red),
-                        SizedBox(width: 12),
-                        Text('Supprimer', style: TextStyle(color: Colors.red)),
-                      ],
-                    ),
-                  ),
-                ],
-                icon: Icon(Icons.more_vert_rounded, color: colors.onSurfaceVariant),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildProductIcon(ColorScheme colors) {
+    return Container(
+      width: 48,
+      height: 48,
+      decoration: BoxDecoration(
+        color: colors.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(
+        Icons.shopping_bag_outlined,
+        color: colors.onPrimaryContainer,
+        size: 24,
+      ),
+    );
+  }
+
+  Widget _buildProductMeta(
+    entity.Product product,
+    ColorScheme colors,
+    TextTheme text,
+  ) {
+    return Wrap(
+      spacing: 12,
+      runSpacing: 8,
+      children: [
+        _ProductMetaChip(
+          icon: Icons.attach_money_rounded,
+          label: '${product.price.toStringAsFixed(0)} F CFA',
+          color: colors.primary,
+          textStyle: text.bodyMedium?.copyWith(
+            color: colors.primary,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        _ProductMetaChip(
+          icon: Icons.inventory_2_outlined,
+          label: 'Stock: ${product.stock}',
+          color: colors.onSurfaceVariant,
+          textStyle: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProductMenu(entity.Product product, ColorScheme colors) {
+    return PopupMenuButton<String>(
+      onSelected: (value) async {
+        if (value == 'edit') {
+          _showEditProductDialog(product);
+        } else if (value == 'delete') {
+          await _deleteProduct(product);
+        }
+      },
+      itemBuilder: (context) => [
+        const PopupMenuItem(
+          value: 'edit',
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 20),
+              SizedBox(width: 12),
+              Text('Modifier'),
             ],
           ),
         ),
-      ),
+        const PopupMenuItem(
+          value: 'delete',
+          child: Row(
+            children: [
+              Icon(Icons.delete_outline, size: 20, color: Colors.red),
+              SizedBox(width: 12),
+              Text('Supprimer', style: TextStyle(color: Colors.red)),
+            ],
+          ),
+        ),
+      ],
+      icon: Icon(Icons.more_vert_rounded, color: colors.onSurfaceVariant),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    );
+  }
+
+  Widget _buildScrollableState({required Widget child}) {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      children: [SizedBox(height: 420, child: Center(child: child))],
     );
   }
 
@@ -391,27 +491,28 @@ class _ProductPageState extends State<ProductPage> {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.shopping_bag_outlined,
-            size: 64,
-            color: colors.onSurfaceVariant.withOpacity(0.5),
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(
+          Icons.shopping_bag_outlined,
+          size: 64,
+          color: colors.onSurfaceVariant.withOpacity(0.5),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'Aucun produit trouve',
+          style: text.titleMedium?.copyWith(color: colors.onSurfaceVariant),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Ajoutez des produits pour commencer',
+          style: text.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant.withOpacity(0.7),
           ),
-          SizedBox(height: 16),
-          Text(
-            "Aucun produit trouvé",
-            style: text.titleMedium?.copyWith(color: colors.onSurfaceVariant),
-          ),
-          SizedBox(height: 8),
-          Text(
-            "Ajoutez des produits pour commencer",
-            style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant.withOpacity(0.7)),
-          ),
-        ],
-      ),
+          textAlign: TextAlign.center,
+        ),
+      ],
     );
   }
 
@@ -419,146 +520,155 @@ class _ProductPageState extends State<ProductPage> {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
 
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.error_outline,
-            size: 64,
-            color: colors.error,
-          ),
-          SizedBox(height: 16),
-          Text(
-            "Erreur de chargement",
-            style: text.titleMedium?.copyWith(color: colors.error),
-          ),
-          SizedBox(height: 8),
-          Text(
-            error,
-            style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
-            textAlign: TextAlign.center,
-          ),
-          SizedBox(height: 16),
-          ElevatedButton.icon(
-            onPressed: _refreshProducts,
-            icon: Icon(Icons.refresh_rounded),
-            label: Text("Réessayer"),
-          ),
-        ],
-      ),
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.error_outline, size: 64, color: colors.error),
+        const SizedBox(height: 16),
+        Text(
+          'Erreur de chargement',
+          style: text.titleMedium?.copyWith(color: colors.error),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          error,
+          style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+          textAlign: TextAlign.center,
+        ),
+        const SizedBox(height: 16),
+        ElevatedButton.icon(
+          onPressed: _refreshProducts,
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('Reessayer'),
+        ),
+      ],
     );
   }
 
-  void _showEditProductDialog(Product product) {
+  void _showEditProductDialog(entity.Product product) {
     final nameController = TextEditingController(text: product.name);
-    final priceController = TextEditingController(text: product.price.toString());
-    final stockController = TextEditingController(text: product.stock.toString());
+    final priceController = TextEditingController(
+      text: product.price.toString(),
+    );
+    final stockController = TextEditingController(
+      text: product.stock.toString(),
+    );
 
-    showDialog(
+    showDialog<void>(
       context: context,
-      builder: (context) {
+      builder: (dialogContext) {
         return AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           title: Row(
-            children: [
+            children: const [
               Icon(Icons.edit_outlined, size: 24),
               SizedBox(width: 8),
-              Text('Modifier le produit'),
+              Expanded(child: Text('Modifier le produit')),
             ],
           ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  decoration: InputDecoration(
-                    labelText: "Nom du produit",
-                    prefixIcon: Icon(Icons.shopping_bag_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: nameController,
+                    decoration: InputDecoration(
+                      labelText: 'Nom du produit',
+                      prefixIcon: const Icon(Icons.shopping_bag_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
                   ),
-                ),
-                SizedBox(height: 16),
-                TextField(
-                  controller: priceController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: "Prix (F CFA)",
-                    prefixIcon: Icon(Icons.attach_money_rounded),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: priceController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Prix (F CFA)',
+                      prefixIcon: const Icon(Icons.attach_money_rounded),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
                   ),
-                ),
-                SizedBox(height: 16),
-                TextField(
-                  controller: stockController,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: "Stock",
-                    prefixIcon: Icon(Icons.inventory_2_outlined),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: stockController,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      labelText: 'Stock',
+                      prefixIcon: const Icon(Icons.inventory_2_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: Text("Annuler"),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Annuler'),
             ),
             ElevatedButton(
               onPressed: () async {
-                final updatedProduct = Product(
-                  id: product.id,
+                final updatedProduct = product.copyWith(
                   name: nameController.text.trim(),
                   price: double.tryParse(priceController.text) ?? product.price,
                   stock: int.tryParse(stockController.text) ?? product.stock,
-                  companyId: product.companyId,
-                  createdAt: product.createdAt,
-                  isActive: product.isActive,
                 );
 
-                final success = await updateProduct(updatedProduct);
-                if (success) {
-                  Navigator.pop(context);
-                  _refreshProducts();
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Row(
-                        children: [
-                          Icon(Icons.check_circle, color: Colors.white, size: 20),
-                          SizedBox(width: 8),
-                          Text("Produit mis à jour avec succès"),
-                        ],
-                      ),
-                      backgroundColor: Colors.green,
-                      behavior: SnackBarBehavior.floating,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Row(
-                        children: [
-                          Icon(Icons.error, color: Colors.white, size: 20),
-                          SizedBox(width: 8),
-                          Text("Erreur lors de la mise à jour"),
-                        ],
-                      ),
-                      backgroundColor: Colors.red,
-                      behavior: SnackBarBehavior.floating,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    ),
-                  );
-                }
+                final success = await ref
+                    .read(productProvider.notifier)
+                    .updateProduct(updatedProduct);
+                if (!mounted || !dialogContext.mounted) return;
+                Navigator.pop(dialogContext);
+                _showSnackBar(
+                  message: success
+                      ? 'Produit mis a jour avec succes'
+                      : 'Erreur lors de la mise a jour',
+                  backgroundColor: success ? Colors.green : Colors.red,
+                  icon: success ? Icons.check_circle : Icons.error,
+                );
               },
-              child: Text("Enregistrer"),
+              child: const Text('Enregistrer'),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+class _ProductMetaChip extends StatelessWidget {
+  const _ProductMetaChip({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.textStyle,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final TextStyle? textStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 4),
+        Text(label, style: textStyle),
+      ],
     );
   }
 }

@@ -1,24 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pos_app/views/auth/register.dart';
 
-import '../../main.dart';
-import '../../models/api_response.dart';
-import '../../services/user_services.dart';
+import '../../core/navigation/app_navigation.dart';
+import '../../presentation/providers/providers.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_input.dart';
 
-class LoginPage extends StatefulWidget {
+class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
-  bool loading = false;
 
   @override
   void dispose() {
@@ -27,45 +26,49 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _onLoginPressed() async {
-    print("Tentative de connexion...");
+  Future<void> _onLoginPressed() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
-    if (_formKey.currentState?.validate() ?? false) {
-      setState(() => loading = true);
-
-      APIResponse response = await login(
-        _emailController.text.trim(),
-        _passwordController.text.trim(),
-      );
-
-      setState(() => loading = false);
-      print("Réponse login: ${response.data} / erreur: ${response.error}");
-
-      if (response.error == null) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (_) => const MyApp()),
-                (route) => false,
+    print('[DEBUG] _onLoginPressed: Login button pressed');
+    try {
+      await ref.read(authProvider.notifier).login(
+            email: _emailController.text.trim(),
+            password: _passwordController.text,
           );
-        });
-      }else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(response.error!)),
-        );
-      }
+      print('[DEBUG] _onLoginPressed: ref.read(authProvider.notifier).login completed');
+    } catch (e) {
+      print('[DEBUG] _onLoginPressed: ref.read(authProvider.notifier).login threw error: $e');
+    }
+
+    if (!mounted) {
+      print('[DEBUG] _onLoginPressed: Widget not mounted after login');
+      return;
+    }
+
+    final state = ref.read(authProvider);
+    print('[DEBUG] _onLoginPressed: Current AuthState: status=${state.status}, isAuthenticated=${state.isAuthenticated}, error=${state.error}, isLoading=${state.isLoading}');
+    if (state.isAuthenticated) {
+      print('[DEBUG] _onLoginPressed: Navigating to MainApp');
+      navigateToMainApp(context);
+    } else if (state.error != null) {
+      print('[DEBUG] _onLoginPressed: Login state has error, showing SnackBar');
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(state.error!)),
+      );
+    } else {
+      print('[DEBUG] _onLoginPressed: Neither authenticated nor failed (state error is null)');
     }
   }
-
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme;
     final text = theme.textTheme;
+    final isLoading = ref.watch(authProvider).isLoading;
 
     return Scaffold(
-      backgroundColor: color.background ,
+      backgroundColor: color.surface,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -81,7 +84,8 @@ class _LoginPageState extends State<LoginPage> {
                     label: 'Email',
                     hintText: 'Entrez votre email',
                     icon: Icons.email,
-                    validator: (value) => value == null || value.isEmpty ? 'Ce champ est requis' : null,
+                    validator: (v) =>
+                        v == null || v.isEmpty ? 'Ce champ est requis' : null,
                   ),
                   const SizedBox(height: 16),
                   CustomInput(
@@ -90,50 +94,42 @@ class _LoginPageState extends State<LoginPage> {
                     hintText: 'Entrez votre mot de passe',
                     obscureText: true,
                     icon: Icons.lock,
-                    validator: (value) => value == null || value.isEmpty ? 'Ce champ est requis' : null,
+                    validator: (v) =>
+                        v == null || v.isEmpty ? 'Ce champ est requis' : null,
                   ),
                   const SizedBox(height: 8),
                   Align(
                     alignment: Alignment.centerRight,
                     child: TextButton(
-                      onPressed: () {
-                        // TODO: Forgot password flow
-                      },
+                      onPressed: () {},
                       child: Text(
                         'Mot de passe oublié ?',
                         style: text.titleSmall?.copyWith(
                           color: color.primary,
-                            fontWeight: FontWeight.normal
+                          fontWeight: FontWeight.normal,
                         ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 16),
                   CustomButton(
-                    text: loading ? 'Chargement...' : 'Se connecter',
-                    onPressed: loading ? null : _onLoginPressed,
+                    text: isLoading ? 'Chargement...' : 'Se connecter',
+                    onPressed: isLoading ? null : _onLoginPressed,
                   ),
                   const SizedBox(height: 24),
-                  Text(
-                    'ou',
-                    style: text.titleSmall?.copyWith(color: color.outline),
-                  ),
-
+                  Text('ou', style: text.titleSmall?.copyWith(color: color.outline)),
                   const SizedBox(height: 24),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Text(
-                        "Pas encore de compte ?",
-                        style: text.titleSmall,
-                      ),
+                      Text("Pas encore de compte ?", style: text.titleSmall),
                       TextButton(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const MultiStepSignup()),
-                          );
-                        },
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => const MultiStepSignup(),
+                          ),
+                        ),
                         child: Text(
                           "S'inscrire",
                           style: text.titleSmall?.copyWith(

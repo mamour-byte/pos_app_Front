@@ -1,0 +1,66 @@
+class Product {
+  final String id;
+  final String name;
+  final double price;
+  final int stock;
+  final bool isArchived;
+  final String companyId;
+  final String? branchId;
+  final String? sku;
+  final String? barcode;
+  final DateTime? createdAt;
+
+
+  const Product({
+    required this.id,
+    required this.name,
+    required this.price,
+    required this.stock,
+    this.isArchived = false,
+    required this.companyId,
+    this.branchId,
+    this.sku,
+    this.barcode,
+    this.createdAt,
+  });
+
+  bool get isInStock   => stock > 0 && !isArchived;
+  bool get isLowStock  => stock > 0 && stock < 5;
+  bool get isOutOfStock => stock <= 0;
+  String get formattedPrice => '${price.toStringAsFixed(0)} FCFA';
+
+  Product copyWith({
+    String? id,
+    String? name,
+    double? price,
+    int? stock,
+    bool? isArchived,
+    String? companyId,
+    String? branchId,
+    String? sku,
+    String? barcode,
+  }) {
+    return Product(
+      id:         id         ?? this.id,
+      name:       name       ?? this.name,
+      price:      price      ?? this.price,
+      stock:      stock      ?? this.stock,
+      isArchived: isArchived ?? this.isArchived,
+      companyId:  companyId  ?? this.companyId,
+      branchId:   branchId   ?? this.branchId,
+      sku:        sku        ?? this.sku,
+      barcode:    barcode    ?? this.barcode,
+      createdAt: createdAt   ,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) || (other is Product && other.id == id);
+
+  @override
+  int get hashCode => id.hashCode;
+
+  @override
+  String toString() => 'Product(id: $id, name: $name, price: $price, stock: $stock)';
+}

@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
-import '../core/theme/theme_notifier.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../provider/app_providers.dart';
 import 'package:easy_localization/easy_localization.dart';
-
 import '../views/pages/SubscriptionPlan.dart';
-import '../views/pages/SubscriptionStatusPage.dart';
 
-class SettingsDrawer extends StatelessWidget {
+class SettingsDrawer extends ConsumerWidget {
   const SettingsDrawer({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final text = theme.textTheme;
@@ -30,54 +29,61 @@ class SettingsDrawer extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text("Paramètres".tr() , style: text.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(
+                    "Paramètres".tr(),
+                    style: text.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
                   IconButton(
                     icon: const Icon(Icons.close),
                     onPressed: () => Navigator.of(context).pop(),
-                  )
+                  ),
                 ],
               ),
               const Divider(height: 32),
-              Text("Abonnement".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                "Abonnement".tr(),
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
               ListTile(
                 leading: const Icon(Icons.add_box),
                 title: const Text("Abonnement"),
-                subtitle: const Text("gerer votre abonemant",),
+                subtitle: const Text("gerer votre abonemant"),
                 onTap: () {
-                  Navigator.pushReplacement(
+                  Navigator.of(context).pop();
+                  Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) =>  SubscriptionPage()),
-                  );
-                },
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                leading: const Icon(Icons.coffee_maker),
-                title: const Text("Etat "),
-                subtitle: const Text("gerer votre abonemant",),
-                onTap: () {
-                  Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(builder: (_) => const Subscriptionstatuspage()),
+                    MaterialPageRoute(builder: (_) => const SubscriptionPage()),
                   );
                 },
               ),
               const SizedBox(height: 24),
-              Text("Apparence".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                "Apparence".tr(),
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text("Mode sombre"),
                 value: isDarkMode,
-                onChanged: (_) => ThemeModeNotifier.of(context).toggleTheme(),
+                onChanged: (_) => ref.read(themeProvider.notifier).toggleTheme(),
                 secondary: const Icon(Icons.dark_mode),
               ),
               const SizedBox(height: 24),
-              Text("Préférences".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                "Préférences".tr(),
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 12),
               ListTile(
                 leading: const Icon(Icons.language),
                 title: Text("language".tr()),
-                subtitle: Text(context.locale.languageCode == 'fr' ? "french".tr() : "english".tr()),
+                subtitle: Text(
+                  context.locale.languageCode == 'fr'
+                      ? "french".tr()
+                      : "english".tr(),
+                ),
                 onTap: () {
                   final newLocale = context.locale.languageCode == 'fr'
                       ? const Locale('en')
@@ -88,13 +94,16 @@ class SettingsDrawer extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.notifications),
                 title: const Text("Notifications"),
-                subtitle: const Text("Activées",),
+                subtitle: const Text("Activées"),
                 onTap: () {
                   // TODO: gérer les notifications
                 },
               ),
               const SizedBox(height: 24),
-              Text("À propos".tr(), style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+              Text(
+                "À propos".tr(),
+                style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
               const SizedBox(height: 12),
               ListTile(
                 leading: const Icon(Icons.info_outline),

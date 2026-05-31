@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ThemeModeNotifier extends ChangeNotifier {
   ThemeMode _themeMode = ThemeMode.system;
@@ -11,6 +11,4 @@ class ThemeModeNotifier extends ChangeNotifier {
     notifyListeners();
   }
 
-  static ThemeModeNotifier of(BuildContext context) =>
-      Provider.of<ThemeModeNotifier>(context, listen: false);
 }

@@ -1,33 +1,30 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:provider/provider.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/product.dart';
 import '../../models/recipt.dart';
-import '../../models/saleData.dart';
 import '../../models/user.dart';
-import '../../provider/CartProvider.dart';
-import '../../services/sale_service.dart';
+import '../../presentation/providers/providers.dart';
+import '../../provider/app_providers.dart';
 import '../../services/user_services.dart';
+import '../../domain/entities/sale.dart' as domain;
+import '../../data/repositories/settings_repository.dart';
+import 'widgets/cart/cart_sections.dart';
 
 
-class CartPage extends StatefulWidget {
+class CartPage extends ConsumerStatefulWidget {
   const CartPage({super.key});
 
   @override
-  State<CartPage> createState() => _CartPageState();
+  ConsumerState<CartPage> createState() => _CartPageState();
 }
 
-class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
+class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMixin {
   bool isSubmitting = false;
+  String _selectedPaymentMethod = 'CASH';
   late AnimationController _animationController;
   late Animation<double> _fadeAnimation;
   User? _currentUser;
-  double todayRevenue = 0.0;
-  double monthlyRevenue = 0.0;
-  int todaySalesCount = 0;
-  int monthlySalesCount = 0;
-  double dailyAverage = 0.0;
-  bool _isLoading = true;
 
   @override
   void initState() {
@@ -40,8 +37,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
       CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
     );
     _animationController.forward();
-
-    // Initialiser l'imprimante
+    _loadCurrentUser();
     _initializePrinter();
   }
 
@@ -52,135 +48,137 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     super.dispose();
   }
 
-  // Initialisation de l'imprimante
   Future<void> _initializePrinter() async {
-    // Remplacez par l'IP de votre imprimante
-    // Vous pouvez aussi sauvegarder cette IP dans SharedPreferences
-    const String printerIp = '192.168.1.100'; // Changez cette IP
+    final ip = await SettingsRepository().getPrinterIp() ?? '192.168.1.100';
+    await ReceiptPrinter.connectPrinter(ip);
+  }
 
-    final success = await ReceiptPrinter.connectPrinter(printerIp);
-    if (success) {
-      print('🖨️ Imprimante initialisée avec succès');
-    } else {
-      print('⚠️ Impossible d\'initialiser l\'imprimante');
+  Future<void> _loadCurrentUser() async {
+    final response = await getUserDetail();
+    if (!mounted) return;
+
+    final user = response.data;
+    if (response.error == null && user is User) {
+      setState(() {
+        _currentUser = user;
+      });
     }
   }
 
-  Future<void> loadUserData() async {
-    if (!mounted) return;
-    final userResponse = await getUserDetail();
+  Future<User?> _fetchCurrentUserForReceipt() async {
+    if (_currentUser != null) return _currentUser;
 
-    setState(() => _isLoading = true);
-
-    try {
-      final results = await Future.wait([
-        getUserDetail(),
-        getTodayTotalRevenue(),
-        getMonthlyTotalRevenue(),
-      ]);
-
-      final todayData = results[1] as SalesData;
-      final monthlyData = results[2] as SalesData;
-
-      if (userResponse.error != null) {
-        debugPrint("❌ Erreur getUserDetail: ${userResponse.error}");
-        return;
-      }
-
-      if (userResponse.data == null) {
-        debugPrint("❌ Donnée utilisateur introuvable");
-        if (mounted) setState(() => _isLoading = false);
-        return;
-      }
-
-      final user = userResponse.data as User;
-      final dailyAverage = monthlyData.total / 30;
-
+    final response = await getUserDetail();
+    final user = response.data;
+    if (response.error == null && user is User) {
       if (mounted) {
         setState(() {
           _currentUser = user;
-          todayRevenue = todayData.total;
-          todaySalesCount = todayData.count;
-          monthlyRevenue = monthlyData.total;
-          monthlySalesCount = monthlyData.count;
-          this.dailyAverage = dailyAverage;
-          _isLoading = false;
         });
       }
-    } catch (e) {
-      debugPrint("❌ Exception dans loadUserData: $e");
-      if (mounted) setState(() => _isLoading = false);
+      return user;
     }
+
+    return _currentUser;
   }
 
-  String formatCFA(double amount) {
-    return "${amount.toStringAsFixed(0)} CFA";
-  }
-
-  // Fonction principale de soumission avec impression
-  Future<void> handleSaleSubmission(CartProvider cartProvider, List<dynamic> cartItems) async {
+  Future<void> handleSaleSubmission(List<dynamic> cartItems, String paymentMethod) async {
     if (cartItems.isEmpty || isSubmitting) return;
 
     setState(() => isSubmitting = true);
     HapticFeedback.lightImpact();
 
     try {
-      List<Product> products = cartItems.cast<Product>();
-      final success = await submitSale(products);
+      final products = cartItems
+          .whereType<Product>()
+          .map((item) => item.copyWithQuantity(item.quantity))
+          .toList();
 
-      if (success) {
-        // Vider le panier
-        cartProvider.clearCart();
+      final saleItems = products.map((p) => domain.SaleItem(
+        productId: p.id,
+        quantity: p.quantity,
+        price: p.price,
+      )).toList();
 
-        // Impression automatique du ticket
-        await _printReceiptAutomatically(products);
+      final sale = await ref.read(saleProvider.notifier).createSale(
+        items: saleItems,
+        paymentMethod: paymentMethod,
+      );
+      
+      if (!mounted) return;
 
-        // Recharger les données utilisateur
-        await loadUserData();
+      if (sale == null) {
+        _showErrorNotification();
+        HapticFeedback.vibrate();
+        return;
+      }
 
+      final printed = await _printReceiptAutomatically(products);
+      if (!mounted) return;
+
+      ref.read(cartProvider.notifier).clearCart();
+
+      if (printed) {
         _showSuccessNotification();
         HapticFeedback.heavyImpact();
       } else {
-        _showErrorNotification();
-        HapticFeedback.vibrate();
+        _showPrintErrorNotification();
+        HapticFeedback.mediumImpact();
       }
     } catch (e) {
-      debugPrint('❌ Erreur lors de la soumission: $e');
-      _showErrorNotification();
+      debugPrint("Erreur lors de la soumission: $e");
+      if (mounted) {
+        _showErrorNotification();
+      }
       HapticFeedback.vibrate();
     } finally {
-      setState(() => isSubmitting = false);
+      if (mounted) {
+        setState(() => isSubmitting = false);
+      }
     }
   }
 
-  // Fonction privée pour l'impression automatique
-  Future<void> _printReceiptAutomatically(List<Product> products) async {
-    try {
-      final bool printed = await ReceiptPrinter.printReceipt(
-        products: products,
-        storeName: 'BOUTIQUE MODERNE',
-        storeAddress: 'Dakar, Sénégal',
-        cashierName: _currentUser?.name ?? 'Caissier',
-        transactionId: 'T${DateTime.now().millisecondsSinceEpoch}',
-        phoneNumber: '+221 77 123 45 67',
-      );
+  Future<bool> _printReceiptAutomatically(List<Product> products) async {
+    if (products.isEmpty) return false;
 
-      if (!printed) {
-        _showPrintErrorNotification();
-      } else {
-        // Notification de succès d'impression
-        _showPrintSuccessNotification();
-      }
+    final user = await _fetchCurrentUserForReceipt();
+    final company = user?.company;
+
+    final storeName = (company?.name?.trim().isNotEmpty ?? false)
+        ? company!.name!.trim()
+        : 'POS App';
+    final storeAddress = (company?.address?.trim().isNotEmpty ?? false)
+        ? company!.address!.trim()
+        : 'Adresse non renseignee';
+    final cashierName = (user?.name?.trim().isNotEmpty ?? false)
+        ? user!.name!.trim()
+        : 'Caissier';
+
+    try {
+      return await ReceiptPrinter.printReceipt(
+        products: products,
+        storeName: storeName,
+        storeAddress: storeAddress,
+        cashierName: cashierName,
+        phoneNumber: company?.phone,
+      );
     } catch (e) {
-      debugPrint('❌ Erreur lors de l\'impression: $e');
+      debugPrint("Erreur lors de l'impression: $e");
+      return false;
+    }
+  }
+
+  Future<void> reprintLastReceipt(List<Product> products) async {
+    final printed = await _printReceiptAutomatically(products);
+    if (!mounted) return;
+
+    if (printed) {
+      _showPrintSuccessNotification();
+    } else {
       _showPrintErrorNotification();
     }
   }
 
-  // Méthode pour réimprimer le dernier ticket
-  Future<void> reprintLastReceipt(List<Product> products) async {
-    await _printReceiptAutomatically(products);
-  }
 
   void _showSuccessNotification() {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -293,8 +291,8 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
           label: "Réessayer",
           textColor: Colors.white,
           onPressed: () {
-            final cartProvider = Provider.of<CartProvider>(context, listen: false);
-            handleSaleSubmission(cartProvider, cartProvider.cartItems);
+            final cartItems = ref.read(cartProvider);
+            handleSaleSubmission(cartItems, _selectedPaymentMethod);
           },
         ),
       ),
@@ -352,9 +350,9 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
-    final cartProvider = Provider.of<CartProvider>(context);
-    final cartItems = cartProvider.cartItems;
-    final total = cartProvider.totalPrice;
+    final cartItemsList = ref.watch(cartProvider);
+    final cartItems = cartItemsList.cast<Product>();
+    final total = ref.watch(cartProvider.notifier).totalPrice;
 
     return Scaffold(
       backgroundColor: colors.surface,
@@ -376,7 +374,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
           ),
           if (cartItems.isNotEmpty)
             IconButton(
-              onPressed: () => _showClearCartDialog(cartProvider),
+              onPressed: () => _showClearCartDialog(),
               icon: Icon(Icons.clear_all_rounded),
               tooltip: 'Vider le panier',
             ),
@@ -386,13 +384,42 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
         opacity: _fadeAnimation,
         child: Column(
           children: [
-            if (cartItems.isNotEmpty) _buildCartHeader(cartItems, colors, text),
+            if (cartItems.isNotEmpty)
+              CartHeaderSection(itemCount: cartItems.length),
             Expanded(
               child: cartItems.isEmpty
-                  ? _buildEmptyCart(colors, text)
-                  : _buildCartList(cartItems, cartProvider, colors, text),
+                  ? const EmptyCartState()
+                  : CartListSection(
+                      items: cartItems,
+                      onDecrease: (index) {
+                        HapticFeedback.lightImpact();
+                        ref.read(cartProvider.notifier).decreaseQuantity(index);
+                      },
+                      onIncrease: (index) {
+                        HapticFeedback.lightImpact();
+                        ref.read(cartProvider.notifier).increaseQuantity(index);
+                      },
+                      onDelete: (index) {
+                        HapticFeedback.mediumImpact();
+                        _showDeleteItemDialog(
+                          index,
+                          cartItems[index].name,
+                        );
+                      },
+                    ),
             ),
-            if (cartItems.isNotEmpty) _buildCartFooter(cartItems, total, cartProvider, colors, text),
+            if (cartItems.isNotEmpty)
+              CartFooterSection(
+                total: total,
+                isSubmitting: isSubmitting,
+                selectedPaymentMethod: _selectedPaymentMethod,
+                onPaymentMethodChanged: (value) {
+                  if (value != null) {
+                    setState(() => _selectedPaymentMethod = value);
+                  }
+                },
+                onSubmit: () => handleSaleSubmission(cartItems, _selectedPaymentMethod),
+              ),
           ],
         ),
       ),
@@ -447,14 +474,23 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
           ),
           ElevatedButton(
             onPressed: () async {
+              final ipAddress = ipController.text;
+
               Navigator.pop(context);
-              final success = await ReceiptPrinter.connectPrinter(ipController.text);
+              await SettingsRepository().setPrinterIp(ipAddress);
+              
+              final success = await ReceiptPrinter.connectPrinter(ipAddress);
+
+              // VÉRIFIER SI LE WIDGET EST TOUJOURS LÀ AVANT D'UTILISER LE CONTEXT
+              if (!mounted) return;
+
               if (success) {
                 _showPrintSuccessNotification();
               } else {
                 _showPrintErrorNotification();
               }
             },
+
             child: Text('Connecter'),
           ),
         ],
@@ -463,271 +499,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
   }
 
   // Méthodes de construction de l'interface (conservées telles quelles)
-  Widget _buildCartHeader(List<dynamic> cartItems, ColorScheme colors, TextTheme text) {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: colors.primaryContainer.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.primary.withOpacity(0.2)),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.shopping_cart_rounded,
-            color: colors.primary,
-            size: 24,
-          ),
-          const SizedBox(width: 12),
-          Text(
-            "${cartItems.length} article${cartItems.length > 1 ? 's' : ''} dans le panier",
-            style: text.titleMedium?.copyWith(
-              color: colors.onPrimaryContainer,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildEmptyCart(ColorScheme colors, TextTheme text) {
-    return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: colors.surfaceVariant.withOpacity(0.5),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.shopping_cart_outlined,
-              size: 64,
-              color: colors.onSurfaceVariant.withOpacity(0.5),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            "Votre panier est vide",
-            style: text.headlineSmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            "Ajoutez des produits pour commencer une vente",
-            style: text.bodyLarge?.copyWith(
-              color: colors.onSurfaceVariant.withOpacity(0.7),
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildCartList(List<dynamic> cartItems, CartProvider cartProvider, ColorScheme colors, TextTheme text) {
-    return ListView.separated(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: cartItems.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 12),
-      itemBuilder: (context, index) {
-        final item = cartItems[index];
-        return _buildCartItem(item, index, cartProvider, colors, text);
-      },
-    );
-  }
-
-  Widget _buildCartItem(dynamic item, int index, CartProvider cartProvider, ColorScheme colors, TextTheme text) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: colors.outline.withOpacity(0.1)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(
-                Icons.shopping_bag_outlined,
-                color: colors.onPrimaryContainer,
-                size: 28,
-              ),
-            ),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.name,
-                    style: text.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(Icons.currency_franc, size: 16, color: colors.primary),
-                      Text(
-                        "${item.price.toStringAsFixed(0)} F",
-                        style: text.bodyMedium?.copyWith(color: colors.primary),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    "Total: ${(item.price * item.quantity).toStringAsFixed(0)} F CFA",
-                    style: text.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Column(
-              children: [
-                Container(
-                  decoration: BoxDecoration(
-                    color: colors.surfaceVariant,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        icon: Icon(Icons.remove_rounded, size: 20),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          cartProvider.decreaseQuantity(index);
-                        },
-                        constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Text(
-                          item.quantity.toString(),
-                          style: text.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                      IconButton(
-                        icon: Icon(Icons.add_rounded, size: 20),
-                        onPressed: () {
-                          HapticFeedback.lightImpact();
-                          cartProvider.increaseQuantity(index);
-                        },
-                        constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                IconButton(
-                  icon: Icon(Icons.delete_outline_rounded, color: Colors.red, size: 20),
-                  onPressed: () {
-                    HapticFeedback.mediumImpact();
-                    _showDeleteItemDialog(index, item.name, cartProvider);
-                  },
-                  constraints: BoxConstraints(minWidth: 36, minHeight: 36),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCartFooter(List<dynamic> cartItems, double total, CartProvider cartProvider, ColorScheme colors, TextTheme text) {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colors.surfaceVariant.withOpacity(0.8),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.outline.withOpacity(0.1)),
-      ),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Total à payer",
-                style: text.titleLarge?.copyWith(fontWeight: FontWeight.w600),
-              ),
-              Text(
-                "${total.toStringAsFixed(0)} F CFA",
-                style: text.titleLarge?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton(
-              onPressed: isSubmitting ? null : () => handleSaleSubmission(cartProvider, cartItems),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: colors.primary,
-                foregroundColor: colors.onPrimary,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                elevation: 2,
-              ),
-              child: isSubmitting
-                  ? Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(
-                      color: colors.onPrimary,
-                      strokeWidth: 2,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    "Traitement...",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              )
-                  : Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.check_circle_outline_rounded, size: 24),
-                  const SizedBox(width: 8),
-                  Text(
-                    "Valider la vente",
-                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _showDeleteItemDialog(int index, String itemName, CartProvider cartProvider) {
+  void _showDeleteItemDialog(int index, String itemName) {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -747,7 +519,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
           ),
           ElevatedButton(
             onPressed: () {
-              cartProvider.removeFromCart(index);
+              ref.read(cartProvider.notifier).removeFromCart(index);
               Navigator.pop(context);
               HapticFeedback.mediumImpact();
             },
@@ -759,7 +531,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
     );
   }
 
-  void _showClearCartDialog(CartProvider cartProvider) {
+  void _showClearCartDialog() {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
@@ -779,7 +551,7 @@ class _CartPageState extends State<CartPage> with TickerProviderStateMixin {
           ),
           ElevatedButton(
             onPressed: () {
-              cartProvider.clearCart();
+              ref.read(cartProvider.notifier).clearCart();
               Navigator.pop(context);
               HapticFeedback.heavyImpact();
             },

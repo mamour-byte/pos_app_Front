@@ -1,10 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import '../../core/navigation/app_navigation.dart';
 import '../../core/theme/custom_loader.dart';
 import '../../models/user.dart';
 import '../../services/user_services.dart';
-import '../auth/login.dart';
-import 'SubscriptionPlan.dart';
 
 class ProfilPage extends StatelessWidget {
   const ProfilPage({super.key});
@@ -16,14 +14,13 @@ class ProfilPage extends StatelessWidget {
     } else {
       // Redirection vers LoginPage si erreur/token invalide
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const LoginPage()),
-        );
+        navigateToLogin(context);
       });
       return null;
     }
   }
+
+
 
   @override
   Widget build(BuildContext context) {
@@ -415,13 +412,9 @@ class ProfilPage extends StatelessWidget {
           ElevatedButton(
             onPressed: () async {
               Navigator.pop(context);
-              final prefs = await SharedPreferences.getInstance();
-              await prefs.remove('token');
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginPage()),
-                    (route) => false,
-              );
+              await logout();
+              if (!context.mounted) return;
+              navigateToLogin(context);
             },
             style: ElevatedButton.styleFrom(
               backgroundColor: colors.error,

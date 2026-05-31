@@ -48,12 +48,25 @@ class ReceiptPrinter {
     String? transactionId,
     String? phoneNumber,
   }) async {
+    if (products.isEmpty) {
+      print('Aucun produit a imprimer.');
+      return false;
+    }
+
     if (!await ensureConnection()) {
-      print('❌ Impossible de se connecter à l\'imprimante');
+      print("Impossible de se connecter a l'imprimante");
       return false;
     }
 
     try {
+      final safeStoreName = storeName.trim().isEmpty ? 'POS App' : storeName.trim();
+      final safeStoreAddress = storeAddress.trim().isEmpty
+          ? 'Adresse non renseignee'
+          : storeAddress.trim();
+      final safeCashierName = cashierName.trim().isEmpty
+          ? 'Caissier'
+          : cashierName.trim();
+
       // Calculs
       double subtotal = products.fold(0, (sum, item) => sum + (item.price * item.quantity));
       double tax = subtotal * 0.18; // TVA 18% pour le Sénégal
@@ -63,7 +76,7 @@ class ReceiptPrinter {
 
       // En-tête du ticket
       _printer!.text(
-        storeName,
+        safeStoreName,
         styles: PosStyles(
           align: PosAlign.center,
           height: PosTextSize.size2,
@@ -73,7 +86,7 @@ class ReceiptPrinter {
       );
 
       _printer!.text(
-        storeAddress,
+        safeStoreAddress,
         styles: PosStyles(align: PosAlign.center),
       );
 
@@ -90,7 +103,7 @@ class ReceiptPrinter {
       // Informations transaction
       _printer!.text('Date: $currentDate');
       _printer!.text('Transaction: $transId');
-      _printer!.text('Caissier: $cashierName');
+      _printer!.text('Caissier: $safeCashierName');
       _printer!.feed(1);
       _printer!.hr();
 
@@ -178,3 +191,4 @@ class ReceiptPrinter {
     print('🔌 Imprimante déconnectée');
   }
 }
+

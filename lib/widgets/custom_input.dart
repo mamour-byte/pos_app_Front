@@ -1,5 +1,3 @@
-// lib/components/custom_input.dart
-
 import 'package:flutter/material.dart';
 
 class CustomInput extends StatelessWidget {

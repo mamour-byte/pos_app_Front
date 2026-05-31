@@ -9,11 +9,17 @@ class SalesData {
     this.date, required,
   });
 
-  factory SalesData.fromJson(Map<String, dynamic> json) {
-    return SalesData(
-      total: (json['total'] ?? 0).toDouble(),
-      count: json['count'] ?? 0,
-      date: json['month'] != null ? DateTime.parse(json['month']) : null,
-    );
-  }
+
+    factory SalesData.fromJson(Map<String, dynamic> json) {
+      return SalesData(
+        total: double.tryParse(json['total'].toString()) ?? 0.0,
+        count: int.tryParse(json['count'].toString()) ?? 0,
+        // date: json['month'] != null ? DateTime.parse(json['month']) : null,
+      );
+    }
 }
+
+
+
+
+

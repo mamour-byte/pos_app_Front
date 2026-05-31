@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import '../../main.dart';
-import '../../widgets/custom_input.dart';
-import '../../services/user_services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-class MultiStepSignup extends StatefulWidget {
+import '../../core/layout/responsive_breakpoints.dart';
+import '../../core/navigation/app_navigation.dart';
+import '../../presentation/providers/providers.dart';
+import '../../widgets/custom_input.dart';
+
+class MultiStepSignup extends ConsumerStatefulWidget {
   const MultiStepSignup({super.key});
 
   @override
-  State<MultiStepSignup> createState() => _MultiStepSignupState();
+  ConsumerState<MultiStepSignup> createState() => _MultiStepSignupState();
 }
 
-class _MultiStepSignupState extends State<MultiStepSignup> {
+class _MultiStepSignupState extends ConsumerState<MultiStepSignup> {
   final PageController _pageController = PageController();
+
   int _currentPage = 0;
-  bool loading = false;
 
   final _managerFormKey = GlobalKey<FormState>();
   final _companyFormKey = GlobalKey<FormState>();
@@ -27,9 +29,26 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
   final addressController = TextEditingController();
   final nineaController = TextEditingController();
 
+  @override
+  void dispose() {
+    _pageController.dispose();
+    nameController.dispose();
+    emailController.dispose();
+    passwordController.dispose();
+    confirmPasswordController.dispose();
+    businessNameController.dispose();
+    addressController.dispose();
+    nineaController.dispose();
+    super.dispose();
+  }
+
   void _nextPage() {
-    if (_currentPage == 1 && !_managerFormKey.currentState!.validate()) return;
-    if (_currentPage == 2 && !_companyFormKey.currentState!.validate()) return;
+    if (_currentPage == 1 && !_managerFormKey.currentState!.validate()) {
+      return;
+    }
+    if (_currentPage == 2 && !_companyFormKey.currentState!.validate()) {
+      return;
+    }
 
     if (_currentPage < 2) {
       _pageController.nextPage(
@@ -48,100 +67,108 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
     }
   }
 
-  void _submit() async {
-    if (_companyFormKey.currentState?.validate() ?? false) {
-      final response = await registerUser(
-        name: nameController.text,
-        email: emailController.text,
-        password: passwordController.text,
-        companyName: businessNameController.text,
-        companyEmail: emailController.text, // tu peux le séparer si besoin
-        companyAddress: addressController.text,
-        companyPhone: '770000000', // à remplacer par un champ réel
-        acceptedTerms: true,
-      );
+  Future<void> _submit() async {
+    if (!(_companyFormKey.currentState?.validate() ?? false)) return;
 
-      if (response.error == null) {
-        if (response.data != null) {
+    await ref.read(authProvider.notifier).register(
+          name: nameController.text.trim(),
+          email: emailController.text.trim(),
+          password: passwordController.text,
+          companyName: businessNameController.text.trim(),
+          companyEmail: emailController.text.trim(),
+          companyAddress: addressController.text.trim(),
+          companyPhone: '770000000',
+          acceptedTerms: true,
+        );
 
-          final Map<String, dynamic> dataMap = response.data as Map<String, dynamic>;
-          final token = dataMap['access_token'];
+    if (!mounted) return;
 
-          if (token != null) {
-            SharedPreferences prefs = await SharedPreferences.getInstance();
-            await prefs.setString('token', token);
-
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              Navigator.pushAndRemoveUntil(
-                context,
-                MaterialPageRoute(builder: (_) => const MyApp()),
-                    (route) => false,
-              );
-            });
-          }
-          else {
-            _showError("Aucun token reçu ou format de données incorrect !");
-          }
-        } else {
-          _showError("Aucune donnée reçue du serveur (data is null).");
-        }
-      } else {
-        _showError(response.error!);
-      }
+    final state = ref.read(authProvider);
+    if (state.isAuthenticated) {
+      navigateToMainApp(context);
+    } else if (state.error != null) {
+      _showError(state.error!);
     }
   }
 
   void _showError(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
-
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isLast = _currentPage == 2;
 
-    if (loading) {
-      return const Scaffold(
-        body: Center(child: CircularProgressIndicator()),
-      );
+    final isLoading = ref.watch(authProvider).isLoading;
+    if (isLoading) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
     return Scaffold(
-      backgroundColor: theme.colorScheme.background,
+      backgroundColor: theme.colorScheme.surface,
       appBar: AppBar(
-        title: Text("Inscription", style: theme.textTheme.titleLarge),
+        title: Text('Inscription', style: theme.textTheme.titleLarge),
         centerTitle: true,
         backgroundColor: theme.colorScheme.surface,
         foregroundColor: theme.colorScheme.onSurface,
         elevation: 0,
       ),
-      body: Column(
-        children: [
-          _buildProgressBar(theme),
-          Expanded(
-            child: PageView(
-              controller: _pageController,
-              physics: const NeverScrollableScrollPhysics(),
-              onPageChanged: (index) => setState(() => _currentPage = index),
-              children: [
-                _buildIntroPage(theme),
-                _buildManagerForm(theme),
-                _buildCompanyForm(theme),
-              ],
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth;
+          final layout = ResponsiveBreakpoints.ofWidth(width);
+          final pagePadding = ResponsiveBreakpoints.pagePaddingForWidth(width);
+          final maxContentWidth = layout == ResponsiveLayoutSize.desktop
+              ? 1120.0
+              : layout == ResponsiveLayoutSize.tablet
+              ? 780.0
+              : width;
+
+          return SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: maxContentWidth),
+                child: Padding(
+                  padding: EdgeInsets.symmetric(horizontal: pagePadding.left),
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 8),
+                      _buildProgressBar(theme, layout),
+                      const SizedBox(height: 8),
+                      Expanded(
+                        child: PageView(
+                          controller: _pageController,
+                          physics: const NeverScrollableScrollPhysics(),
+                          onPageChanged: (index) {
+                            setState(() => _currentPage = index);
+                          },
+                          children: [
+                            _buildIntroPage(theme, layout),
+                            _buildManagerForm(theme, layout),
+                            _buildCompanyForm(theme, layout),
+                          ],
+                        ),
+                      ),
+                      _buildFooterButtons(theme, isLast, layout),
+                    ],
+                  ),
+                ),
+              ),
             ),
-          ),
-          _buildFooterButtons(theme, isLast),
-        ],
+          );
+        },
       ),
     );
   }
 
-  Widget _buildProgressBar(ThemeData theme) {
+  Widget _buildProgressBar(ThemeData theme, ResponsiveLayoutSize layout) {
+    final selectedWidth = layout == ResponsiveLayoutSize.mobile ? 24.0 : 36.0;
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: List.generate(3, (index) {
@@ -149,7 +176,7 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
           return AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             margin: const EdgeInsets.symmetric(horizontal: 4),
-            width: selected ? 24 : 10,
+            width: selected ? selectedWidth : 10,
             height: 10,
             decoration: BoxDecoration(
               color: selected
@@ -163,145 +190,243 @@ class _MultiStepSignupState extends State<MultiStepSignup> {
     );
   }
 
-  Widget _buildIntroPage(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Image.network(
+  Widget _buildIntroPage(ThemeData theme, ResponsiveLayoutSize layout) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useSplitLayout =
+            layout != ResponsiveLayoutSize.mobile &&
+            constraints.maxWidth >= 760;
+
+        final image = ClipRRect(
+          borderRadius: BorderRadius.circular(24),
+          child: Image.network(
             'https://images.unsplash.com/photo-1556745753-b2904692b3cd?q=80&w=1073&auto=format&fit=crop',
-            width: double.infinity,
-            height: 300,
+            height: useSplitLayout ? double.infinity : 260,
+            fit: BoxFit.cover,
           ),
-          const SizedBox(height: 24),
-          Text(
-            "Bienvenue dans POS App",
-            style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            "Gérez facilement vos ventes, votre stock et vos clients depuis votre smartphone.",
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-        ],
-      ),
-    );
-  }
+        );
 
-  Widget _buildManagerForm(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Form(
-        key: _managerFormKey,
-        child: ListView(
+        final content = Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: useSplitLayout
+              ? CrossAxisAlignment.start
+              : CrossAxisAlignment.center,
           children: [
-            Text("Infos Gérant", style: theme.textTheme.titleLarge),
-            const SizedBox(height: 22),
-            CustomInput(
-              controller: nameController,
-              label: 'Nom',
-              hintText: 'Entrez votre nom',
-              icon: Icons.person,
-              validator: (value) => value == null || value.isEmpty ? 'Nom requis' : null,
-            ),
-            const SizedBox(height: 22),
-            CustomInput(
-              controller: emailController,
-              label: 'Email',
-              hintText: 'Entrez votre email',
-              icon: Icons.email,
-              validator: (value) => value == null || value.isEmpty ? 'Email requis' : null,
-            ),
-            const SizedBox(height: 22),
-            CustomInput(
-              controller: passwordController,
-              label: 'Mot de passe',
-              hintText: 'Entrez votre mot de passe',
-              icon: Icons.lock,
-              obscureText: true,
-              validator: (value) => value == null || value.length < 6 ? 'Min 6 caractères' : null,
-            ),
-            const SizedBox(height: 22),
-            CustomInput(
-              controller: confirmPasswordController,
-              label: 'Confirmer mot de passe',
-              hintText: 'Confirmez votre mot de passe',
-              icon: Icons.lock_outline,
-              obscureText: true,
-              validator: (value) => value != passwordController.text ? 'Les mots de passe ne correspondent pas' : null,
-            ),
-            const SizedBox(height: 22),
-
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildCompanyForm(ThemeData theme) {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Form(
-        key: _companyFormKey,
-        child: ListView(
-          children: [
-            Text("Infos Entreprise", style: theme.textTheme.titleLarge),
-            const SizedBox(height: 20),
-            CustomInput(
-              controller: businessNameController,
-              label: 'Nom de l\'entreprise',
-              hintText: 'Entrez le nom de l\'entreprise',
-              icon: Icons.business,
-              validator: (value) => value == null || value.isEmpty ? 'Nom requis' : null,
-            ),
-            const SizedBox(height: 20),
-            CustomInput(
-              controller: addressController,
-              label: 'Adresse',
-              hintText: 'Entrez l\'adresse de l\'entreprise',
-              icon: Icons.location_on,
-              validator: (value) => value == null || value.isEmpty ? 'Adresse requise' : null,
-            ),
-            const SizedBox(height: 20),
-            CustomInput(
-              controller: nineaController,
-              label: 'Numéro Ninea',
-              hintText: 'Entrez le numéro de Ninea',
-              icon: Icons.numbers,
-              validator: (value) => value == null || value.isEmpty ? 'Ninea requis' : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFooterButtons(ThemeData theme, bool isLast) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          if (_currentPage > 0)
-            ElevatedButton.icon(
-              onPressed: _previousPage,
-              icon: const Icon(Icons.arrow_back),
-              label: const Text("Précédent"),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: theme.colorScheme.secondaryContainer,
-                foregroundColor: theme.colorScheme.onSecondaryContainer,
+            Text(
+              'Bienvenue dans POS App',
+              textAlign: useSplitLayout ? TextAlign.left : TextAlign.center,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.bold,
               ),
             ),
-          ElevatedButton.icon(
-            onPressed: isLast ? _submit : _nextPage,
-            icon: Icon(isLast ? Icons.check : Icons.arrow_forward),
-            label: Text(isLast ? "Terminer" : "Suivant"),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: theme.colorScheme.primary,
-              foregroundColor: theme.colorScheme.onPrimary,
+            const SizedBox(height: 16),
+            Text(
+              'Gerez facilement vos ventes, votre stock et vos clients depuis votre smartphone.',
+              textAlign: useSplitLayout ? TextAlign.left : TextAlign.center,
+              style: theme.textTheme.bodyLarge,
             ),
+          ],
+        );
+
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: constraints.maxHeight - 32),
+            child: useSplitLayout
+                ? Row(
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: SizedBox(height: 420, child: image),
+                      ),
+                      const SizedBox(width: 32),
+                      Expanded(flex: 4, child: content),
+                    ],
+                  )
+                : Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(width: double.infinity, child: image),
+                      const SizedBox(height: 24),
+                      content,
+                    ],
+                  ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildManagerForm(ThemeData theme, ResponsiveLayoutSize layout) {
+    return _buildResponsiveFormPage(
+      theme: theme,
+      layout: layout,
+      formKey: _managerFormKey,
+      title: 'Infos Gerant',
+      fields: [
+        CustomInput(
+          controller: nameController,
+          label: 'Nom',
+          hintText: 'Entrez votre nom',
+          icon: Icons.person,
+          validator: (value) =>
+              value == null || value.isEmpty ? 'Nom requis' : null,
+        ),
+        CustomInput(
+          controller: emailController,
+          label: 'Email',
+          hintText: 'Entrez votre email',
+          icon: Icons.email,
+          validator: (value) =>
+              value == null || value.isEmpty ? 'Email requis' : null,
+        ),
+        CustomInput(
+          controller: passwordController,
+          label: 'Mot de passe',
+          hintText: 'Entrez votre mot de passe',
+          icon: Icons.lock,
+          obscureText: true,
+          validator: (value) =>
+              value == null || value.length < 6 ? 'Min 6 caracteres' : null,
+        ),
+        CustomInput(
+          controller: confirmPasswordController,
+          label: 'Confirmer mot de passe',
+          hintText: 'Confirmez votre mot de passe',
+          icon: Icons.lock_outline,
+          obscureText: true,
+          validator: (value) => value != passwordController.text
+              ? 'Les mots de passe ne correspondent pas'
+              : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompanyForm(ThemeData theme, ResponsiveLayoutSize layout) {
+    return _buildResponsiveFormPage(
+      theme: theme,
+      layout: layout,
+      formKey: _companyFormKey,
+      title: 'Infos Entreprise',
+      fields: [
+        CustomInput(
+          controller: businessNameController,
+          label: 'Nom de l\'entreprise',
+          hintText: 'Entrez le nom de l\'entreprise',
+          icon: Icons.business,
+          validator: (value) =>
+              value == null || value.isEmpty ? 'Nom requis' : null,
+        ),
+        CustomInput(
+          controller: addressController,
+          label: 'Adresse',
+          hintText: 'Entrez l\'adresse de l\'entreprise',
+          icon: Icons.location_on,
+          validator: (value) =>
+              value == null || value.isEmpty ? 'Adresse requise' : null,
+        ),
+        CustomInput(
+          controller: nineaController,
+          label: 'Numero Ninea',
+          hintText: 'Entrez le numero de Ninea',
+          icon: Icons.numbers,
+          validator: (value) =>
+              value == null || value.isEmpty ? 'Ninea requis' : null,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildResponsiveFormPage({
+    required ThemeData theme,
+    required ResponsiveLayoutSize layout,
+    required GlobalKey<FormState> formKey,
+    required String title,
+    required List<Widget> fields,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final useTwoColumns =
+            layout != ResponsiveLayoutSize.mobile &&
+            constraints.maxWidth >= 700;
+        final spacing = 20.0;
+        final fieldWidth = useTwoColumns
+            ? (constraints.maxWidth - 32 - spacing) / 2
+            : constraints.maxWidth - 32;
+
+        return Form(
+          key: formKey,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(title, style: theme.textTheme.titleLarge),
+              const SizedBox(height: 24),
+              Wrap(
+                spacing: spacing,
+                runSpacing: 20,
+                children: fields
+                    .map((field) => SizedBox(width: fieldWidth, child: field))
+                    .toList(growable: false),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildFooterButtons(
+    ThemeData theme,
+    bool isLast,
+    ResponsiveLayoutSize layout,
+  ) {
+    final previousButton = ElevatedButton.icon(
+      onPressed: _previousPage,
+      icon: const Icon(Icons.arrow_back),
+      label: const Text('Precedent'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.secondaryContainer,
+        foregroundColor: theme.colorScheme.onSecondaryContainer,
+        minimumSize: const Size.fromHeight(48),
+      ),
+    );
+
+    final nextButton = ElevatedButton.icon(
+      onPressed: isLast ? _submit : _nextPage,
+      icon: Icon(isLast ? Icons.check : Icons.arrow_forward),
+      label: Text(isLast ? 'Terminer' : 'Suivant'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: theme.colorScheme.primary,
+        foregroundColor: theme.colorScheme.onPrimary,
+        minimumSize: const Size.fromHeight(48),
+      ),
+    );
+
+    if (layout == ResponsiveLayoutSize.mobile) {
+      return Padding(
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+        child: Column(
+          children: [
+            if (_currentPage > 0) ...[
+              SizedBox(width: double.infinity, child: previousButton),
+              const SizedBox(height: 12),
+            ],
+            SizedBox(width: double.infinity, child: nextButton),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 16, 0, 20),
+      child: Row(
+        children: [
+          if (_currentPage > 0) previousButton,
+          const Spacer(),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 180),
+            child: nextButton,
           ),
         ],
       ),
