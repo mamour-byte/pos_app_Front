@@ -22,7 +22,10 @@ class ProductNotifier extends StateNotifier<ProductState> {
       (failure) => state = ProductState.error(failure.message),
       (products) {
         final count = countResult.fold((_) => 0, (c) => c as int);
-        state = ProductState.loaded(products as List<Product>, totalCount: count);
+        state = ProductState.loaded(
+          products as List<Product>,
+          totalCount: count,
+        );
       },
     );
   }
@@ -34,6 +37,7 @@ class ProductNotifier extends StateNotifier<ProductState> {
     String? sku,
     String? barcode,
     String? branchId,
+    String? categoryId,
   }) async {
     final result = await _repository.createProduct(
       name: name,
@@ -42,47 +46,39 @@ class ProductNotifier extends StateNotifier<ProductState> {
       sku: sku,
       barcode: barcode,
       branchId: branchId,
+      categoryId: categoryId,
     );
-    return result.fold(
-      (_) => false,
-      (product) {
-        if (state.hasData) {
-          state = ProductState.loaded(
-            [product, ...state.products],
-            totalCount: state.totalCount + 1,
-          );
-        }
-        return true;
-      },
-    );
+    return result.fold((_) => false, (product) {
+      if (state.hasData) {
+        state = ProductState.loaded([
+          product,
+          ...state.products,
+        ], totalCount: state.totalCount + 1);
+      }
+      return true;
+    });
   }
 
   Future<bool> updateProduct(Product product) async {
     final result = await _repository.updateProduct(product);
-    return result.fold(
-      (_) => false,
-      (updated) {
-        state = ProductState.loaded(
-          state.products.map((p) => p.id == updated.id ? updated : p).toList(),
-          totalCount: state.totalCount,
-        );
-        return true;
-      },
-    );
+    return result.fold((_) => false, (updated) {
+      state = ProductState.loaded(
+        state.products.map((p) => p.id == updated.id ? updated : p).toList(),
+        totalCount: state.totalCount,
+      );
+      return true;
+    });
   }
 
   Future<bool> archiveProduct(String productId) async {
     final result = await _repository.archiveProduct(productId);
-    return result.fold(
-      (_) => false,
-      (_) {
-        state = ProductState.loaded(
-          state.products.where((p) => p.id != productId).toList(),
-          totalCount: state.totalCount - 1,
-        );
-        return true;
-      },
-    );
+    return result.fold((_) => false, (_) {
+      state = ProductState.loaded(
+        state.products.where((p) => p.id != productId).toList(),
+        totalCount: state.totalCount - 1,
+      );
+      return true;
+    });
   }
 
   Future<bool> adjustStock({

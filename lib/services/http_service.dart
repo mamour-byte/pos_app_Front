@@ -15,7 +15,8 @@ class HttpServiceException implements Exception {
   const HttpServiceException(this.message, {this.statusCode});
 
   @override
-  String toString() => 'HttpServiceException(statusCode: $statusCode, message: $message)';
+  String toString() =>
+      'HttpServiceException(statusCode: $statusCode, message: $message)';
 }
 
 class HttpService {
@@ -72,8 +73,7 @@ class HttpService {
             final retryCount =
                 error.requestOptions.extra['retryCount'] as int? ?? 0;
             if (retryCount < ApiConfig.maxRetryAttempts) {
-              await Future.delayed(
-                  Duration(seconds: 1 << retryCount));
+              await Future.delayed(Duration(seconds: 1 << retryCount));
               error.requestOptions.extra['retryCount'] = retryCount + 1;
               final retried = await _dio.fetch(error.requestOptions);
               return handler.resolve(retried);
@@ -141,11 +141,7 @@ class HttpService {
     Options? options,
   }) {
     return _send(
-      () => _dio.get(
-        path,
-        queryParameters: queryParameters,
-        options: options,
-      ),
+      () => _dio.get(path, queryParameters: queryParameters, options: options),
     );
   }
 
@@ -181,6 +177,22 @@ class HttpService {
     );
   }
 
+  Future<Response<dynamic>> delete(
+    String path, {
+    dynamic data,
+    Map<String, dynamic>? queryParameters,
+    Options? options,
+  }) {
+    return _send(
+      () => _dio.delete(
+        path,
+        data: data,
+        queryParameters: queryParameters,
+        options: options,
+      ),
+    );
+  }
+
   Future<Response<dynamic>> getWithCache(
     String path, {
     Duration cacheDuration = const Duration(hours: 1),
@@ -188,7 +200,10 @@ class HttpService {
     Options? options,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    final cacheKey = await _buildCacheKey(path, queryParameters: queryParameters);
+    final cacheKey = await _buildCacheKey(
+      path,
+      queryParameters: queryParameters,
+    );
     final cachedData = prefs.getString(cacheKey);
     final cacheTime = prefs.getInt('${cacheKey}_time');
 
@@ -325,7 +340,9 @@ class HttpService {
     final entries = queryParameters.entries.toList()
       ..sort((a, b) => a.key.compareTo(b.key));
 
-    final query = entries.map((entry) => '${entry.key}=${entry.value}').join('&');
+    final query = entries
+        .map((entry) => '${entry.key}=${entry.value}')
+        .join('&');
     return '?$query';
   }
 

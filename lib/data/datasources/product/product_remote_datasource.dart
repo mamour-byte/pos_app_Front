@@ -29,6 +29,7 @@ class ProductRemoteDataSource {
     String? sku,
     String? barcode,
     String? branchId,
+    String? categoryId,
   }) async {
     final response = await _http.post(
       ApiEndpoints.products,
@@ -39,13 +40,17 @@ class ProductRemoteDataSource {
         if (sku != null) 'sku': sku,
         if (barcode != null) 'barcode': barcode,
         if (branchId != null) 'branchId': branchId,
+        if (categoryId != null) 'categoryId': categoryId,
       },
     );
     _assertSuccess(response.statusCode, response.data);
     return ProductModel.fromJson(response.data as Map<String, dynamic>);
   }
 
-  Future<ProductModel> updateProduct(String id, Map<String, dynamic> fields) async {
+  Future<ProductModel> updateProduct(
+    String id,
+    Map<String, dynamic> fields,
+  ) async {
     final response = await _http.patch(ApiEndpoints.product(id), data: fields);
     _assertSuccess(response.statusCode, response.data);
     return ProductModel.fromJson(response.data as Map<String, dynamic>);
@@ -114,7 +119,10 @@ class ProductRemoteDataSource {
       case 400:
         throw ValidationException(message, statusCode: 400);
       default:
-        throw NetworkException.serverError(statusCode: statusCode, message: message);
+        throw NetworkException.serverError(
+          statusCode: statusCode,
+          message: message,
+        );
     }
   }
 }

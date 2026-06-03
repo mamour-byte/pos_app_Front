@@ -53,6 +53,7 @@ class ProductRepositoryImpl implements ProductRepository {
     String? sku,
     String? barcode,
     String? branchId,
+    String? categoryId,
   }) async {
     try {
       final model = await _remote.createProduct(
@@ -62,10 +63,13 @@ class ProductRepositoryImpl implements ProductRepository {
         sku: sku,
         barcode: barcode,
         branchId: branchId,
+        categoryId: categoryId,
       );
       return Either.right(model.toEntity());
     } on ValidationException catch (e) {
-      return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -89,7 +93,9 @@ class ProductRepositoryImpl implements ProductRepository {
     } on ResourceException catch (e) {
       return Either.left(ResourceFailure(e.message, statusCode: e.statusCode));
     } on ValidationException catch (e) {
-      return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -122,15 +128,19 @@ class ProductRepositoryImpl implements ProductRepository {
     try {
       final tops = await _remote.getTopProducts();
       // L'API retourne productId/name/totalSold — on construit des entités légères
-      return Either.right(tops
-          .map((t) => Product(
+      return Either.right(
+        tops
+            .map(
+              (t) => Product(
                 id: t.productId,
                 name: t.name,
                 price: 0,
                 stock: 0,
                 companyId: '',
-              ))
-          .toList());
+              ),
+            )
+            .toList(),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -172,7 +182,9 @@ class ProductRepositoryImpl implements ProductRepository {
       );
       return Either.right(null);
     } on ValidationException catch (e) {
-      return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -188,8 +200,10 @@ class ProductRepositoryImpl implements ProductRepository {
     String? branchId,
   }) async {
     try {
-      final movements =
-          await _remote.getStockMovements(productId, branchId: branchId);
+      final movements = await _remote.getStockMovements(
+        productId,
+        branchId: branchId,
+      );
       return Either.right(movements);
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));

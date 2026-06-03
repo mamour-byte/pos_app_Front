@@ -32,7 +32,12 @@ Future<APIResponse> getProducts() async {
   return apiResponse;
 }
 
-Future<APIResponse> createProduct(String name, double price, int stock) async {
+Future<APIResponse> createProduct(
+  String name,
+  double price,
+  int stock, {
+  String? categoryId,
+}) async {
   final apiResponse = APIResponse();
 
   try {
@@ -42,6 +47,7 @@ Future<APIResponse> createProduct(String name, double price, int stock) async {
         'name': name,
         'price': price,
         'stock': stock,
+        if (categoryId != null) 'categoryId': categoryId,
       },
     );
 

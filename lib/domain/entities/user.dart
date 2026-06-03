@@ -9,6 +9,8 @@ class User {
   final UserRole role;
   final String companyId;
   final String? branchId;
+  final String? phoneNumber;
+  final String? avatar;
 
   const User({
     required this.id,
@@ -17,9 +19,11 @@ class User {
     required this.role,
     required this.companyId,
     this.branchId,
+    this.phoneNumber,
+    this.avatar,
   });
 
-  bool get isAdmin   => role == UserRole.admin;
+  bool get isAdmin => role == UserRole.admin;
   bool get isManager => role == UserRole.manager;
   bool get isCashier => role == UserRole.cashier;
 
@@ -30,14 +34,18 @@ class User {
     UserRole? role,
     String? companyId,
     String? branchId,
+    String? phoneNumber,
+    String? avatar,
   }) {
     return User(
-      id:        id        ?? this.id,
-      email:     email     ?? this.email,
-      name:      name      ?? this.name,
-      role:      role      ?? this.role,
+      id: id ?? this.id,
+      email: email ?? this.email,
+      name: name ?? this.name,
+      role: role ?? this.role,
       companyId: companyId ?? this.companyId,
-      branchId:  branchId  ?? this.branchId,
+      branchId: branchId ?? this.branchId,
+      phoneNumber: phoneNumber ?? this.phoneNumber,
+      avatar: avatar ?? this.avatar,
     );
   }
 

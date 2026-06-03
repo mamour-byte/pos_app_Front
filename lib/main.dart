@@ -5,14 +5,13 @@ import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
 import 'package:pos_app/core/theme/theme.dart';
 import 'package:pos_app/provider/app_providers.dart';
 import 'package:pos_app/services/http_service.dart';
-import 'package:pos_app/core/security/token_manager.dart';
 import 'package:pos_app/views/auth/login.dart';
+import 'package:pos_app/views/auth/splash_page.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
 import 'package:pos_app/views/pages/ProductPage.dart';
 import 'package:pos_app/views/pages/SubscriptionPlan.dart';
 import 'package:pos_app/views/pages/homePage.dart';
 import 'package:pos_app/views/pages/reportPage.dart';
-import 'core/theme/custom_loader.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -58,18 +57,7 @@ class MyApp extends ConsumerWidget {
       locale: context.locale,
       supportedLocales: context.supportedLocales,
       localizationsDelegates: context.localizationDelegates,
-      home: FutureBuilder<bool>(
-        future: TokenManager.hasSession(),
-        builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Scaffold(body: CustomLoader());
-          } else if (snapshot.hasData && snapshot.data == true) {
-            return const MainApp();
-          } else {
-            return const LoginPage();
-          }
-        },
-      ),
+      home: const SplashPage(),
     );
   }
 }
@@ -113,10 +101,14 @@ class _MainAppState extends ConsumerState<MainApp> {
       print('[DEBUG] MainApp.checkSubscription: fetchStatus() threw error: $e');
     } finally {
       if (mounted) {
-        print('[DEBUG] MainApp.checkSubscription: Setting isCheckingSubscription to false');
+        print(
+          '[DEBUG] MainApp.checkSubscription: Setting isCheckingSubscription to false',
+        );
         setState(() => isCheckingSubscription = false);
       } else {
-        print('[DEBUG] MainApp.checkSubscription: MainApp is no longer mounted in finally block');
+        print(
+          '[DEBUG] MainApp.checkSubscription: MainApp is no longer mounted in finally block',
+        );
       }
     }
   }

@@ -19,7 +19,7 @@ class ApiConfig {
   static String get baseUrl {
     switch (_currentEnvironment) {
       case Environment.dev:
-        return 'http://10.0.2.2:3000';
+        return 'http://192.168.1.63:3000';
       case Environment.staging:
         return 'https://staging-api.yourdomain.com';
       case Environment.production:
@@ -82,6 +82,7 @@ class ApiEndpoints {
   static const String _company = '/company';
   static const String _branches = '/branches';
   static const String _products = '/products';
+  static const String _productCategories = '/product-categories';
   static const String _sales = '/sales';
   static const String _cashSessions = '/cash-sessions';
   static const String _subscription = '/subscription';
@@ -94,6 +95,15 @@ class ApiEndpoints {
   static const String authMe = '$_auth/me';
   static const String authUpdate = '$_auth/update';
   static const String refreshToken = '$_auth/refresh';
+
+  // ── Auth Phone (OTP + PIN) ─────────────────────────────────────────────────
+  static const String phoneOtpRequest = '$_auth/phone/otp/request';
+  static const String phoneOtpVerify = '$_auth/phone/otp/verify';
+  static const String phoneRegister = '$_auth/phone/register';
+  static const String phoneLoginPin = '$_auth/phone/login/pin';
+  static const String phoneLoginNewDevice = '$_auth/phone/login/new-device';
+  static const String phonePinReset = '$_auth/phone/pin/reset';
+  static const String phoneBiometric = '$_auth/phone/biometric';
 
   // ── Users ───────────────────────────────────────────────────────────────────
   static const String usersMe = '$_users/me';
@@ -114,6 +124,10 @@ class ApiEndpoints {
   static String archiveProduct(String id) => '$_products/$id/archive';
   static String adjustStock(String id) => '$_products/$id/adjust-stock';
   static String stockMovements(String id) => '$_products/$id/stock-movements';
+
+  // ── Product Categories ───────────────────────────────────────────────────────
+  static const String productCategories = _productCategories;
+  static String productCategory(String id) => '$_productCategories/$id';
 
   // ── Sales ────────────────────────────────────────────────────────────────────
   static const String sales = _sales;

@@ -12,20 +12,30 @@ class AuthRemoteDataSource {
     required String email,
     required String password,
   }) async {
-    print('[DEBUG] AuthRemoteDataSource.login: Posting to ${ApiEndpoints.login}');
+    print(
+      '[DEBUG] AuthRemoteDataSource.login: Posting to ${ApiEndpoints.login}',
+    );
     try {
       final response = await _http.post(
         ApiEndpoints.login,
         data: {'email': email, 'password': password},
       );
-      print('[DEBUG] AuthRemoteDataSource.login: HTTP response code=${response.statusCode}');
-      print('[DEBUG] AuthRemoteDataSource.login: Raw HTTP response data type=${response.data?.runtimeType}');
-      
+      print(
+        '[DEBUG] AuthRemoteDataSource.login: HTTP response code=${response.statusCode}',
+      );
+      print(
+        '[DEBUG] AuthRemoteDataSource.login: Raw HTTP response data type=${response.data?.runtimeType}',
+      );
+
       _assertSuccess(response.statusCode, response.data);
       print('[DEBUG] AuthRemoteDataSource.login: HTTP success asserted');
-      
-      final parsed = AuthResponseModel.fromJson(response.data as Map<String, dynamic>);
-      print('[DEBUG] AuthRemoteDataSource.login: Successfully parsed AuthResponseModel');
+
+      final parsed = AuthResponseModel.fromJson(
+        response.data as Map<String, dynamic>,
+      );
+      print(
+        '[DEBUG] AuthRemoteDataSource.login: Successfully parsed AuthResponseModel',
+      );
       return parsed;
     } catch (e) {
       print('[DEBUG] AuthRemoteDataSource.login: Failed with exception: $e');
@@ -108,7 +118,115 @@ class AuthRemoteDataSource {
       case 400:
         throw ValidationException(message, statusCode: 400);
       default:
-        throw NetworkException.serverError(statusCode: statusCode, message: message);
+        throw NetworkException.serverError(
+          statusCode: statusCode,
+          message: message,
+        );
     }
+  }
+
+  // ── Phone Auth (OTP + PIN) ─────────────────────────────────────────────────────
+
+  Future<Map<String, dynamic>> requestOtp({
+    required String phoneNumber,
+    required String purpose,
+  }) async {
+    final response = await _http.post(
+      ApiEndpoints.phoneOtpRequest,
+      data: {'phoneNumber': phoneNumber, 'purpose': purpose},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return response.data as Map<String, dynamic>;
+  }
+
+  Future<String> verifyOtp({
+    required String phoneNumber,
+    required String purpose,
+    required String code,
+  }) async {
+    final response = await _http.post(
+      ApiEndpoints.phoneOtpVerify,
+      data: {'phoneNumber': phoneNumber, 'purpose': purpose, 'code': code},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return (response.data as Map<String, dynamic>)['otpToken'] as String;
+  }
+
+  Future<AuthResponseModel> registerWithPhone({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+    required String name,
+    required String companyName,
+    required bool acceptedTerms,
+    String? email,
+    String? companyEmail,
+    String? companyAddress,
+    String? companyPhone,
+    bool biometricEnabled = false,
+  }) async {
+    final body = <String, dynamic>{
+      'phoneNumber': phoneNumber,
+      'otpToken': otpToken,
+      'pin': pin,
+      'name': name,
+      'companyName': companyName,
+      'acceptedTerms': acceptedTerms,
+      'biometricEnabled': biometricEnabled,
+      if (email != null) 'email': email,
+      if (companyEmail != null) 'companyEmail': companyEmail,
+      if (companyAddress != null) 'companyAddress': companyAddress,
+      if (companyPhone != null) 'companyPhone': companyPhone,
+    };
+    final response = await _http.post(ApiEndpoints.phoneRegister, data: body);
+    _assertSuccess(response.statusCode, response.data);
+    return AuthResponseModel.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<AuthResponseModel> loginWithPin({
+    required String phoneNumber,
+    required String pin,
+  }) async {
+    final response = await _http.post(
+      ApiEndpoints.phoneLoginPin,
+      data: {'phoneNumber': phoneNumber, 'pin': pin},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return AuthResponseModel.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<AuthResponseModel> loginNewDevice({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+  }) async {
+    final response = await _http.post(
+      ApiEndpoints.phoneLoginNewDevice,
+      data: {'phoneNumber': phoneNumber, 'otpToken': otpToken, 'pin': pin},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return AuthResponseModel.fromJson(response.data as Map<String, dynamic>);
+  }
+
+  Future<String> resetPin({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+  }) async {
+    final response = await _http.post(
+      ApiEndpoints.phonePinReset,
+      data: {'phoneNumber': phoneNumber, 'otpToken': otpToken, 'pin': pin},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return (response.data as Map<String, dynamic>)['message'] as String;
+  }
+
+  Future<UserModel> updateBiometric({required bool enabled}) async {
+    final response = await _http.patch(
+      ApiEndpoints.phoneBiometric,
+      data: {'enabled': enabled},
+    );
+    _assertSuccess(response.statusCode, response.data);
+    return UserModel.fromJson(response.data as Map<String, dynamic>);
   }
 }

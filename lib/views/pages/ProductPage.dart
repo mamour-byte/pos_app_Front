@@ -21,6 +21,7 @@ class _ProductPageState extends ConsumerState<ProductPage> {
 
   List<entity.Product> _filteredProducts = [];
   bool _isRefreshing = false;
+  String? _selectedCategoryId;
 
   @override
   void initState() {
@@ -29,6 +30,7 @@ class _ProductPageState extends ConsumerState<ProductPage> {
     // Chargement initial via Riverpod
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(productProvider.notifier).loadProducts();
+      ref.read(productCategoryProvider.notifier).loadCategories();
     });
   }
 
@@ -40,12 +42,26 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   void _onSearchChanged() {
+    _applyFilters();
+  }
+
+  void _onCategoryChanged(String? categoryId) {
+    setState(() {
+      _selectedCategoryId = categoryId;
+    });
+    _applyFilters();
+  }
+
+  void _applyFilters() {
     final query = _searchController.text.toLowerCase();
     final state = ref.read(productProvider);
     setState(() {
-      _filteredProducts = state.products
-          .where((p) => p.name.toLowerCase().contains(query))
-          .toList();
+      _filteredProducts = state.products.where((p) {
+        final matchesSearch = p.name.toLowerCase().contains(query);
+        final matchesCategory =
+            _selectedCategoryId == null || p.categoryId == _selectedCategoryId;
+        return matchesSearch && matchesCategory;
+      }).toList();
     });
   }
 
@@ -97,7 +113,10 @@ class _ProductPageState extends ConsumerState<ProductPage> {
           ElevatedButton(
             onPressed: () => Navigator.pop(dialogContext, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Supprimer', style: TextStyle(color: Colors.white)),
+            child: const Text(
+              'Supprimer',
+              style: TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -105,9 +124,13 @@ class _ProductPageState extends ConsumerState<ProductPage> {
 
     if (confirmed != true) return;
 
-    final success = await ref.read(productProvider.notifier).archiveProduct(product.id);
+    final success = await ref
+        .read(productProvider.notifier)
+        .archiveProduct(product.id);
     _showSnackBar(
-      message: success ? 'Produit desactive avec succes' : 'Echec de la desactivation',
+      message: success
+          ? 'Produit desactive avec succes'
+          : 'Echec de la desactivation',
       backgroundColor: success ? Colors.green : Colors.red,
       icon: success ? Icons.check_circle : Icons.error,
     );
@@ -228,37 +251,83 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   Widget _buildSearchBar(ColorScheme colors) {
-    return Container(
-      decoration: BoxDecoration(
-        color: colors.surfaceVariant.withOpacity(0.5),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.outline.withOpacity(0.2)),
-      ),
-      child: TextField(
-        controller: _searchController,
-        decoration: InputDecoration(
-          hintText: 'Rechercher un produit...',
-          prefixIcon: Icon(
-            Icons.search_rounded,
-            color: colors.onSurfaceVariant,
-          ),
-          suffixIcon: _searchController.text.isNotEmpty
-              ? IconButton(
-                  icon: Icon(
-                    Icons.clear_rounded,
-                    color: colors.onSurfaceVariant,
-                  ),
-                  onPressed: _searchController.clear,
-                )
-              : null,
-          filled: false,
-          border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
+    return Row(
+      children: [
+        Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: colors.surfaceVariant.withOpacity(0.5),
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: colors.outline.withOpacity(0.2)),
+            ),
+            child: TextField(
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: 'Rechercher un produit...',
+                prefixIcon: Icon(
+                  Icons.search_rounded,
+                  color: colors.onSurfaceVariant,
+                ),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        icon: Icon(
+                          Icons.clear_rounded,
+                          color: colors.onSurfaceVariant,
+                        ),
+                        onPressed: _searchController.clear,
+                      )
+                    : null,
+                filled: false,
+                border: InputBorder.none,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 12,
+                ),
+              ),
+            ),
           ),
         ),
-      ),
+        const SizedBox(width: 12),
+        Consumer(
+          builder: (context, ref, child) {
+            final categoryState = ref.watch(productCategoryProvider);
+            return Container(
+              decoration: BoxDecoration(
+                color: colors.surfaceVariant.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: colors.outline.withOpacity(0.2)),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: DropdownButtonHideUnderline(
+                child: DropdownButton<String>(
+                  value: _selectedCategoryId,
+                  hint: Text(
+                    'Catégorie',
+                    style: TextStyle(color: colors.onSurfaceVariant),
+                  ),
+                  icon: Icon(Icons.filter_list, color: colors.onSurfaceVariant),
+                  dropdownColor: colors.surface,
+                  items: [
+                    const DropdownMenuItem(
+                      value: null,
+                      child: Text('Toutes les catégories'),
+                    ),
+                    ...categoryState.hasData
+                        ? categoryState.categories.map((category) {
+                            return DropdownMenuItem(
+                              value: category.id,
+                              child: Text(category.name),
+                            );
+                          })
+                        : [],
+                  ],
+                  onChanged: _onCategoryChanged,
+                ),
+              ),
+            );
+          },
+        ),
+      ],
     );
   }
 
@@ -284,37 +353,35 @@ class _ProductPageState extends ConsumerState<ProductPage> {
       return _buildScrollableState(child: _buildEmptyState());
     }
 
-        final layout = ResponsiveBreakpoints.ofWidth(width);
-        if (layout == ResponsiveLayoutSize.mobile) {
-          return ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.only(bottom: 96),
-            itemCount: products.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) =>
-                _buildProductCard(products[index], layout: layout),
-          );
-        }
+    final layout = ResponsiveBreakpoints.ofWidth(width);
+    if (layout == ResponsiveLayoutSize.mobile) {
+      return ListView.separated(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 96),
+        itemCount: products.length,
+        separatorBuilder: (_, __) => const SizedBox(height: 12),
+        itemBuilder: (context, index) =>
+            _buildProductCard(products[index], layout: layout),
+      );
+    }
 
-        final crossAxisCount = layout == ResponsiveLayoutSize.tablet ? 2 : 3;
-        final childAspectRatio = layout == ResponsiveLayoutSize.tablet
-            ? 1.3
-            : 1.15;
+    final crossAxisCount = layout == ResponsiveLayoutSize.tablet ? 2 : 3;
+    final childAspectRatio = layout == ResponsiveLayoutSize.tablet ? 1.3 : 1.15;
 
-        return GridView.builder(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.only(bottom: 96),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: crossAxisCount,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 16,
-            childAspectRatio: childAspectRatio,
-          ),
-          itemCount: products.length,
-          itemBuilder: (context, index) =>
-              _buildProductCard(products[index], layout: layout),
-        );
-      }
+    return GridView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(bottom: 96),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: crossAxisCount,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 16,
+        childAspectRatio: childAspectRatio,
+      ),
+      itemCount: products.length,
+      itemBuilder: (context, index) =>
+          _buildProductCard(products[index], layout: layout),
+    );
+  }
 
   Widget _buildProductCard(
     entity.Product product, {

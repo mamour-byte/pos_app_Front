@@ -21,16 +21,22 @@ class AuthRepositoryImpl implements AuthRepository {
     try {
       print('[DEBUG] AuthRepositoryImpl.login: Calling _remote.login');
       final result = await _remote.login(email: email, password: password);
-      print('[DEBUG] AuthRepositoryImpl.login: _remote.login returned successfully. Saving tokens...');
-      
+      print(
+        '[DEBUG] AuthRepositoryImpl.login: _remote.login returned successfully. Saving tokens...',
+      );
+
       await TokenManager.saveTokens(
         accessToken: result.accessToken,
         refreshToken: result.refreshToken,
       );
-      print('[DEBUG] AuthRepositoryImpl.login: TokenManager.saveTokens completed successfully');
-      
+      print(
+        '[DEBUG] AuthRepositoryImpl.login: TokenManager.saveTokens completed successfully',
+      );
+
       final entity = result.user.toEntity();
-      print('[DEBUG] AuthRepositoryImpl.login: Converted UserModel to User entity: ${entity.email}');
+      print(
+        '[DEBUG] AuthRepositoryImpl.login: Converted UserModel to User entity: ${entity.email}',
+      );
       return Either.right(entity);
     } on AuthException catch (e) {
       print('[DEBUG] AuthRepositoryImpl.login: AuthException caught: $e');
@@ -72,7 +78,9 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       return Either.right(result.user.toEntity());
     } on ValidationException catch (e) {
-      return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -125,7 +133,9 @@ class AuthRepositoryImpl implements AuthRepository {
       );
       return Either.right(model.toEntity());
     } on ValidationException catch (e) {
-      return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
     } on AuthException catch (e) {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
@@ -152,4 +162,204 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<bool> isLoggedIn() => TokenManager.hasSession();
+
+  // ── Phone Auth (OTP + PIN) ────────────────────────────────────────────────────
+
+  @override
+  Future<Either<Failure, Map<String, dynamic>>> requestOtp({
+    required String phoneNumber,
+    required String purpose,
+  }) async {
+    try {
+      final result = await _remote.requestOtp(
+        phoneNumber: phoneNumber,
+        purpose: purpose,
+      );
+      return Either.right(result);
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, String>> verifyOtp({
+    required String phoneNumber,
+    required String purpose,
+    required String code,
+  }) async {
+    try {
+      final otpToken = await _remote.verifyOtp(
+        phoneNumber: phoneNumber,
+        purpose: purpose,
+        code: code,
+      );
+      return Either.right(otpToken);
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, User>> registerWithPhone({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+    required String name,
+    required String companyName,
+    required bool acceptedTerms,
+    String? email,
+    String? companyEmail,
+    String? companyAddress,
+    String? companyPhone,
+    bool biometricEnabled = false,
+  }) async {
+    try {
+      final result = await _remote.registerWithPhone(
+        phoneNumber: phoneNumber,
+        otpToken: otpToken,
+        pin: pin,
+        name: name,
+        companyName: companyName,
+        acceptedTerms: acceptedTerms,
+        email: email,
+        companyEmail: companyEmail,
+        companyAddress: companyAddress,
+        companyPhone: companyPhone,
+        biometricEnabled: biometricEnabled,
+      );
+      await TokenManager.saveTokens(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      );
+      return Either.right(result.user.toEntity());
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, User>> loginWithPin({
+    required String phoneNumber,
+    required String pin,
+  }) async {
+    try {
+      final result = await _remote.loginWithPin(
+        phoneNumber: phoneNumber,
+        pin: pin,
+      );
+      await TokenManager.saveTokens(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      );
+      return Either.right(result.user.toEntity());
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, User>> loginNewDevice({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+  }) async {
+    try {
+      final result = await _remote.loginNewDevice(
+        phoneNumber: phoneNumber,
+        otpToken: otpToken,
+        pin: pin,
+      );
+      await TokenManager.saveTokens(
+        accessToken: result.accessToken,
+        refreshToken: result.refreshToken,
+      );
+      return Either.right(result.user.toEntity());
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, String>> resetPin({
+    required String phoneNumber,
+    required String otpToken,
+    required String pin,
+  }) async {
+    try {
+      final message = await _remote.resetPin(
+        phoneNumber: phoneNumber,
+        otpToken: otpToken,
+        pin: pin,
+      );
+      return Either.right(message);
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
+
+  @override
+  Future<Either<Failure, User>> updateBiometric({required bool enabled}) async {
+    try {
+      final model = await _remote.updateBiometric(enabled: enabled);
+      return Either.right(model.toEntity());
+    } on ValidationException catch (e) {
+      return Either.left(
+        ValidationFailure(e.message, statusCode: e.statusCode),
+      );
+    } on AuthException catch (e) {
+      return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
+    } on NetworkException catch (e) {
+      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur inattendue: $e'));
+    }
+  }
 }

@@ -7,6 +7,8 @@ class UserModel {
   final String role;
   final String companyId;
   final String? branchId;
+  final String? phoneNumber;
+  final String? avatar;
 
   const UserModel({
     required this.userId,
@@ -15,25 +17,32 @@ class UserModel {
     required this.role,
     required this.companyId,
     this.branchId,
+    this.phoneNumber,
+    this.avatar,
   });
 
   factory UserModel.fromJson(Map<String, dynamic> json) => UserModel(
-        userId: (json['userId'] ?? json['id'] ?? '').toString(),
-        name: (json['name'] ?? '').toString(),
-        email: (json['email'] ?? '').toString(),
-        role: (json['role'] ?? '').toString(),
-        companyId: (json['companyId'] ?? json['company_id'] ?? '').toString(),
-        branchId: json['branchId']?.toString() ?? json['branch_id']?.toString(),
-      );
+    userId: (json['userId'] ?? json['id'] ?? '').toString(),
+    name: (json['name'] ?? '').toString(),
+    email: (json['email'] ?? '').toString(),
+    role: (json['role'] ?? '').toString(),
+    companyId: (json['companyId'] ?? json['company_id'] ?? '').toString(),
+    branchId: json['branchId']?.toString() ?? json['branch_id']?.toString(),
+    phoneNumber:
+        json['phoneNumber']?.toString() ?? json['phone_number']?.toString(),
+    avatar: json['avatar']?.toString(),
+  );
 
   User toEntity() => User(
-        id: userId,
-        name: name,
-        email: email,
-        role: _parseRole(role),
-        companyId: companyId,
-        branchId: branchId,
-      );
+    id: userId,
+    name: name,
+    email: email,
+    role: _parseRole(role),
+    companyId: companyId,
+    branchId: branchId,
+    phoneNumber: phoneNumber,
+    avatar: avatar,
+  );
 
   static UserRole _parseRole(String role) {
     switch (role) {
@@ -59,12 +68,15 @@ class AuthResponseModel {
   });
 
   factory AuthResponseModel.fromJson(Map<String, dynamic> json) {
-    final userData = json['user'] != null 
-        ? json['user'] as Map<String, dynamic> 
+    final userData = json['user'] != null
+        ? json['user'] as Map<String, dynamic>
         : json;
     return AuthResponseModel(
-      accessToken: (json['accessToken'] ?? json['access_token'] ?? json['token'] ?? '').toString(),
-      refreshToken: (json['refreshToken'] ?? json['refresh_token'] ?? '').toString(),
+      accessToken:
+          (json['accessToken'] ?? json['access_token'] ?? json['token'] ?? '')
+              .toString(),
+      refreshToken: (json['refreshToken'] ?? json['refresh_token'] ?? '')
+          .toString(),
       user: UserModel.fromJson(userData),
     );
   }
