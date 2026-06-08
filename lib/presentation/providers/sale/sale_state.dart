@@ -1,4 +1,4 @@
-import '../../../core/offline/sync_manager.dart';
+import '../../../core/sync/sync_service.dart';
 import '../../../domain/entities/sale.dart';
 import '../../../domain/repositories/sale_repository.dart';
 

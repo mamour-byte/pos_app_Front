@@ -30,13 +30,15 @@ class ProductRemoteDataSource {
     String? barcode,
     String? branchId,
     String? categoryId,
+    bool? trackStock,
   }) async {
     final response = await _http.post(
       ApiEndpoints.products,
       data: {
         'name': name,
         'price': price,
-        if (stock != null) 'stock': stock,
+        'stock': stock ?? 0,
+        'trackStock': trackStock ?? false,
         if (sku != null) 'sku': sku,
         if (barcode != null) 'barcode': barcode,
         if (branchId != null) 'branchId': branchId,

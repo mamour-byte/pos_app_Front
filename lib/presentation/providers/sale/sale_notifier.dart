@@ -1,39 +1,41 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/offline/sync_manager.dart';
+import '../../../core/database/app_database.dart';
+import '../../../core/sync/sync_service.dart';
 import '../../../domain/entities/sale.dart';
 import '../../../domain/repositories/sale_repository.dart';
 import 'sale_state.dart';
 
+
 class SaleNotifier extends StateNotifier<SaleState> {
   final SaleRepository _repository;
-  final SyncManager _syncManager;
+  final SyncService _syncService;
 
   StreamSubscription<SyncState>? _syncSub;
+  StreamSubscription<int>? _pendingCountSub;
 
-  SaleNotifier(this._repository, this._syncManager)
+  SaleNotifier(this._repository, this._syncService)
       : super(const SaleState.initial()) {
     _listenToSync();
-    _syncManager.start();
+    _listenToPendingCount();
   }
 
   void _listenToSync() {
-    _syncSub = _syncManager.syncStateStream.listen((syncState) {
+    _syncSub = _syncService.syncStateStream.listen((syncState) {
       state = state.copyWith(syncState: syncState);
-      // Après une sync réussie, recharger le pending count
-      if (syncState == SyncState.done) _refreshPendingCount();
     });
   }
 
-  Future<void> _refreshPendingCount() async {
-    final count = await _syncManager.getPendingCount();
-    state = state.copyWith(pendingOfflineCount: count);
+  void _listenToPendingCount() {
+    _pendingCountSub = _syncService.db.watchPendingSalesCount().listen((count) {
+      state = state.copyWith(pendingOfflineCount: count);
+    });
   }
 
   @override
   void dispose() {
     _syncSub?.cancel();
-    _syncManager.dispose();
+    _pendingCountSub?.cancel();
     super.dispose();
   }
 
@@ -54,7 +56,6 @@ class SaleNotifier extends StateNotifier<SaleState> {
       weeklySummary: results[2]
           .fold((_) => const [], (v) => v as List<DailySalesSummary>),
     );
-    await _refreshPendingCount();
   }
 
   // ── Ventes ───────────────────────────────────────────────────────────────────
@@ -85,16 +86,20 @@ class SaleNotifier extends StateNotifier<SaleState> {
       offlineId: offlineId,
     );
     return result.fold(
-      (_) => null,
+      (failure) {
+        state = state.copyWith(error: failure.message);
+        return null;
+      },
       (sale) {
-        state = state.copyWith(sales: [sale, ...state.sales]);
-        // Si vente offline, mettre à jour le pending count
-        if (sale.offlineId != null) _refreshPendingCount();
+        state = state.copyWith(
+          sales: [sale, ...state.sales],
+          error: null,
+        );
         return sale;
       },
     );
   }
 
   /// Déclenche une synchronisation manuelle
-  Future<void> syncNow() => _syncManager.syncNow();
+  Future<void> syncNow() => _syncService.syncAll();
 }

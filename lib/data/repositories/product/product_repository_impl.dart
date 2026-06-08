@@ -54,6 +54,7 @@ class ProductRepositoryImpl implements ProductRepository {
     String? barcode,
     String? branchId,
     String? categoryId,
+    bool? trackStock,
   }) async {
     try {
       final model = await _remote.createProduct(
@@ -64,6 +65,7 @@ class ProductRepositoryImpl implements ProductRepository {
         barcode: barcode,
         branchId: branchId,
         categoryId: categoryId,
+        trackStock: trackStock,
       );
       return Either.right(model.toEntity());
     } on ValidationException catch (e) {
@@ -88,6 +90,8 @@ class ProductRepositoryImpl implements ProductRepository {
         'stock': product.stock,
         if (product.sku != null) 'sku': product.sku,
         if (product.barcode != null) 'barcode': product.barcode,
+        if (product.categoryId != null) 'categoryId': product.categoryId,
+        'trackStock': product.trackStock,
       });
       return Either.right(model.toEntity());
     } on ResourceException catch (e) {

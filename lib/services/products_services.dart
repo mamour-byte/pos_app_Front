@@ -33,11 +33,12 @@ Future<APIResponse> getProducts() async {
 }
 
 Future<APIResponse> createProduct(
-  String name,
-  double price,
-  int stock, {
-  String? categoryId,
-}) async {
+    String name,
+    double price,
+    int? stock, {
+      String? categoryId,
+      bool? trackStock,
+    }) async {
   final apiResponse = APIResponse();
 
   try {
@@ -46,8 +47,9 @@ Future<APIResponse> createProduct(
       data: {
         'name': name,
         'price': price,
-        'stock': stock,
+        if (stock != null) 'stock': stock,
         if (categoryId != null) 'categoryId': categoryId,
+        'trackStock': trackStock ?? false,
       },
     );
 
@@ -75,6 +77,8 @@ Future<bool> updateProduct(Product product) async {
         'name': product.name,
         'price': product.price,
         'stock': product.stock,
+        if (product.categoryId != null) 'categoryId': product.categoryId,
+        'trackStock': product.trackStock,
       },
     );
 

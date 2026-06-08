@@ -1,19 +1,21 @@
+import 'dart:convert';
 import 'package:uuid/uuid.dart';
+import '../../../core/database/app_database.dart';
 import '../../../core/error/exceptions.dart';
 import '../../../core/error/failures.dart';
 import '../../../core/network/connectivity_service.dart';
 import '../../../core/utils/either.dart';
 import '../../../domain/entities/sale.dart';
 import '../../../domain/repositories/sale_repository.dart';
-import '../../datasources/local/offline_sale_datasource.dart';
 import '../../datasources/sale/sale_remote_datasource.dart';
 import '../../models/sale_model.dart';
 
 class SaleRepositoryImpl implements SaleRepository {
   final SaleRemoteDataSource _remote;
-  final OfflineSaleLocalDataSource _local;
+  final AppDatabase _db;
+  final ConnectivityService _connectivity;
 
-  SaleRepositoryImpl(this._remote, this._local);
+  SaleRepositoryImpl(this._remote, this._db, this._connectivity);
 
   // ── createSale — offline-first ───────────────────────────────────────────────
 
@@ -24,41 +26,109 @@ class SaleRepositoryImpl implements SaleRepository {
     String? branchId,
     String? offlineId,
   }) async {
-    final isOnline = await ConnectivityService.isConnected();
+    final isOnline = await _connectivity.isOnline();
     final localId = offlineId ?? const Uuid().v4();
+    
+    print('[DEBUG] SaleRepositoryImpl.createSale: isOnline=$isOnline, branchId=$branchId');
 
     if (!isOnline) {
-      // Créer une vente locale avec offlineId
-      final offlineSale = Sale(
-        id: localId,
+      print('[DEBUG] SaleRepositoryImpl.createSale: Network offline, going to _createOfflineSale');
+      return _createOfflineSale(
         items: items,
-        total: items.fold(0.0, (s, i) => s + i.subtotal),
-        paymentMethod: SaleModel.parsePaymentMethod(paymentMethod),
-        companyId: '',
+        paymentMethod: paymentMethod,
+        localId: localId,
         branchId: branchId,
-        offlineId: localId,
-        createdAt: DateTime.now(),
       );
-      await _local.saveSale(offlineSale);
-      return Either.right(offlineSale);
     }
 
     // Online — envoi direct
     try {
+      print('[DEBUG] SaleRepositoryImpl.createSale: Sending to remote data source');
       final model = await _remote.createSale(
         items: items.map(SaleItemModel.fromEntity).toList(),
         paymentMethod: paymentMethod,
         branchId: branchId,
         offlineId: localId,
       );
+      print('[DEBUG] SaleRepositoryImpl.createSale: Remote success, id=${model.id}');
       return Either.right(model.toEntity());
     } on ValidationException catch (e) {
+      print('[DEBUG] SaleRepositoryImpl.createSale: ValidationException: ${e.message}');
       return Either.left(ValidationFailure(e.message, statusCode: e.statusCode));
     } on AuthException catch (e) {
+      print('[DEBUG] SaleRepositoryImpl.createSale: AuthException: ${e.message}');
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
+      print('[DEBUG] SaleRepositoryImpl.createSale: NetworkException: ${e.message}, statusCode=${e.statusCode}');
       if (e.statusCode == 402) return Either.left(SubscriptionFailure.inactive());
       // Fallback offline si réseau coupé pendant l'envoi
+      print('[DEBUG] SaleRepositoryImpl.createSale: Falling back to offline due to NetworkException');
+      return _createOfflineSale(
+        items: items,
+        paymentMethod: paymentMethod,
+        localId: localId,
+        branchId: branchId,
+      );
+    } catch (e) {
+      print('[DEBUG] SaleRepositoryImpl.createSale: Unknown error: $e');
+      return Either.left(UnknownFailure('$e'));
+    }
+  }
+
+  Future<Either<Failure, Sale>> _createOfflineSale({
+    required List<SaleItem> items,
+    required String paymentMethod,
+    required String localId,
+    String? branchId,
+  }) async {
+    print('[DEBUG] SaleRepositoryImpl._createOfflineSale: localId=$localId, branchId=$branchId');
+    try {
+      if (branchId == null) {
+        print('[DEBUG] SaleRepositoryImpl._createOfflineSale: branchId is null, failing');
+        return Either.left(ValidationFailure('Erreur: boutique non configurée pour la vente hors-ligne', statusCode: 400));
+      }
+
+      // 1. Vérifier et décrémenter le stock local pour chaque item
+      for (final item in items) {
+        final product = await (_db.select(_db.products)
+              ..where((p) => p.id.equals(item.productId)))
+            .getSingleOrNull();
+
+        print('[DEBUG] SaleRepositoryImpl._createOfflineSale: checking product=${item.productId}, name=${product?.name}, trackStock=${product?.trackStock}');
+
+        if (product != null && product.trackStock) {
+          final canSell = await _db.canSell(item.productId, branchId, item.quantity);
+          print('[DEBUG] SaleRepositoryImpl._createOfflineSale: canSell result=$canSell');
+          if (!canSell) {
+            print('[DEBUG] SaleRepositoryImpl._createOfflineSale: Insufficient stock for ${product.name}');
+            return Either.left(ValidationFailure('${product.name} est épuisé (stock local insuffisant)', statusCode: 400));
+          }
+          await _db.decrementStock(item.productId, branchId, item.quantity);
+        }
+      }
+
+      // 2. Enregistrer dans la SyncQueue Drift
+      print('[DEBUG] SaleRepositoryImpl._createOfflineSale: Enqueueing sale');
+      await _db.enqueue(
+        id: localId,
+        entityType: SyncEntityType.sale,
+        operation: SyncOperation.create,
+        payload: {
+          'offlineId': localId,
+          'branchId': branchId,
+          'sessionId': null,
+          'paymentMethod': paymentMethod,
+          'products': items.map((i) => {
+            'productId': i.productId,
+            'quantity': i.quantity,
+            'price': i.price,
+          }).toList(),
+          'total': items.fold<double>(0.0, (s, i) => s + i.subtotal),
+          'createdAt': DateTime.now().toIso8601String(),
+        },
+      );
+      print('[DEBUG] SaleRepositoryImpl._createOfflineSale: Successfully enqueued');
+
       final offlineSale = Sale(
         id: localId,
         items: items,
@@ -69,10 +139,10 @@ class SaleRepositoryImpl implements SaleRepository {
         offlineId: localId,
         createdAt: DateTime.now(),
       );
-      await _local.saveSale(offlineSale);
+
       return Either.right(offlineSale);
     } catch (e) {
-      return Either.left(UnknownFailure('$e'));
+      return Either.left(UnknownFailure('Erreur lors de l\'enregistrement hors-ligne: $e'));
     }
   }
 
@@ -113,11 +183,10 @@ class SaleRepositoryImpl implements SaleRepository {
     DateTime? startDate,
     DateTime? endDate,
   }) async {
-    final isOnline = await ConnectivityService.isConnected();
+    final isOnline = await _connectivity.isOnline();
 
     if (!isOnline) {
-      final local = await _local.getAllSales();
-      return Either.right(local);
+      return _getOfflineSalesLocal();
     }
 
     try {
@@ -132,11 +201,48 @@ class SaleRepositoryImpl implements SaleRepository {
       return Either.left(AuthFailure(e.message, statusCode: e.statusCode));
     } on NetworkException catch (e) {
       // Fallback local si réseau indisponible
-      final local = await _local.getAllSales();
-      if (local.isNotEmpty) return Either.right(local);
-      return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+      final localResult = await _getOfflineSalesLocal();
+      return localResult.fold(
+        (_) => Either.left(NetworkFailure(e.message, statusCode: e.statusCode)),
+        (localSales) {
+          if (localSales.isNotEmpty) return Either.right(localSales);
+          return Either.left(NetworkFailure(e.message, statusCode: e.statusCode));
+        },
+      );
     } catch (e) {
       return Either.left(UnknownFailure('$e'));
+    }
+  }
+
+  Future<Either<Failure, List<Sale>>> _getOfflineSalesLocal() async {
+    try {
+      final queueItems = await _db.getOfflineSales();
+      final localSales = queueItems.map((item) {
+        final payload = jsonDecode(item.payload) as Map<String, dynamic>;
+        
+        final items = (payload['products'] as List<dynamic>)
+            .map((e) => SaleItem(
+                  productId: e['productId'] as String,
+                  quantity: e['quantity'] as int,
+                  price: (e['price'] as num?)?.toDouble() ?? 0.0,
+                ))
+            .toList();
+
+        return Sale(
+          id: item.id,
+          items: items,
+          total: (payload['total'] as num?)?.toDouble() ?? items.fold(0.0, (s, i) => s + i.subtotal),
+          paymentMethod: SaleModel.parsePaymentMethod(payload['paymentMethod'] as String? ?? 'CASH'),
+          companyId: '',
+          branchId: payload['branchId'] as String?,
+          offlineId: item.id,
+          createdAt: DateTime.tryParse(payload['createdAt'] as String? ?? '') ?? item.createdAt,
+        );
+      }).toList();
+
+      return Either.right(localSales);
+    } catch (e) {
+      return Either.left(UnknownFailure('Erreur lors du chargement des ventes locales: $e'));
     }
   }
 

@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../domain/repositories/auth_repository.dart';
+import '../../../domain/entities/user.dart';
 import '../../../core/security/user_preferences.dart';
+import '../../../core/security/auth_storage.dart';
 import 'auth_state.dart';
 
 class AuthNotifier extends StateNotifier<AuthState> {
@@ -208,5 +210,35 @@ class AuthNotifier extends StateNotifier<AuthState> {
         state = AuthState.authenticated(user);
       }
     });
+  }
+
+  Future<void> loadUserFromStorage() async {
+    final session = await AuthStorage.getStoredSession();
+    if (session != null) {
+      final userMap = session.user;
+      final user = User(
+        id: userMap['id']?.toString() ?? '',
+        email: userMap['email']?.toString() ?? '',
+        name: userMap['name']?.toString() ?? '',
+        role: _parseRole(userMap['role']?.toString()),
+        companyId: userMap['companyId']?.toString() ?? userMap['company']?['id']?.toString() ?? '',
+        branchId: userMap['branchId']?.toString() ?? userMap['branch']?['id']?.toString(),
+        phoneNumber: userMap['phoneNumber']?.toString() ?? userMap['phone']?.toString(),
+        avatar: userMap['avatar']?.toString(),
+      );
+      state = AuthState.authenticated(user);
+    }
+  }
+
+  UserRole _parseRole(String? role) {
+    if (role == null) return UserRole.cashier;
+    switch (role.toLowerCase()) {
+      case 'admin':
+        return UserRole.admin;
+      case 'manager':
+        return UserRole.manager;
+      default:
+        return UserRole.cashier;
+    }
   }
 }

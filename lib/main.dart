@@ -4,7 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
 import 'package:pos_app/core/theme/theme.dart';
 import 'package:pos_app/provider/app_providers.dart';
+import 'package:pos_app/presentation/providers/offline/offline_providers.dart';
+import 'package:pos_app/presentation/providers/providers.dart';
 import 'package:pos_app/services/http_service.dart';
+import 'package:pos_app/core/security/auth_service.dart';
+import 'package:pos_app/core/security/auth_storage.dart';
 import 'package:pos_app/views/auth/login.dart';
 import 'package:pos_app/views/auth/splash_page.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
@@ -12,6 +16,8 @@ import 'package:pos_app/views/pages/ProductPage.dart';
 import 'package:pos_app/views/pages/SubscriptionPlan.dart';
 import 'package:pos_app/views/pages/homePage.dart';
 import 'package:pos_app/views/pages/reportPage.dart';
+import 'package:pos_app/core/database/app_database.dart';
+
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -32,16 +38,46 @@ void main() async {
   );
 }
 
-class MyApp extends ConsumerWidget {
+class MyApp extends ConsumerStatefulWidget {
   final HttpService httpService;
   const MyApp({super.key, required this.httpService});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyApp> createState() => _MyAppState();
+}
+
+class _MyAppState extends ConsumerState<MyApp> {
+  @override
+  void initState() {
+    super.initState();
+    _initializeOfflineServices();
+  }
+
+  Future<void> _initializeOfflineServices() async {
+    // Initialiser les services offline
+    final connectivityService = ref.read(connectivityServiceProvider);
+    final syncService = ref.read(syncServiceProvider);
+
+    // Démarrer l'écoute de la connectivité
+    connectivityService.startListening();
+
+    // Au démarrage : sync + refresh si connecté
+    if (await connectivityService.isOnline()) {
+      try {
+        await syncService.syncAll();
+        await syncService.refreshAll();
+      } catch (e) {
+        print('Erreur lors de l\'initialisation offline: $e');
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
 
     // Brancher le callback session expirée → redirection login
-    httpService.setSessionExpiredCallback(() {
+    widget.httpService.setSessionExpiredCallback(() {
       final nav = Navigator.of(context, rootNavigator: true);
       nav.pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginPage()),
@@ -81,6 +117,7 @@ class _MainAppState extends ConsumerState<MainApp> {
     super.initState();
     currentIndex = widget.initialIndex;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(authProvider.notifier).loadUserFromStorage();
       checkSubscription();
     });
   }
@@ -234,26 +271,69 @@ class _MainAppState extends ConsumerState<MainApp> {
           ),
         ],
       ),
-      bottomNavigationBar: FlashyTabBar(
-        selectedIndex: currentIndex,
-        onItemSelected: setCurrentIndex,
-        backgroundColor: Theme.of(context).colorScheme.primary,
-        items: [
-          FlashyTabBarItem(
-            icon: const Icon(Icons.home, size: 28),
-            title: Text("Accueil".tr()),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Badge de sync en attente
+          Consumer(
+            builder: (context, ref, child) {
+              final db = ref.watch(appDatabaseProvider);
+              return StreamBuilder<int>(
+                stream: db.watchPendingCount(),
+                builder: (context, snapshot) {
+                  final count = snapshot.data ?? 0;
+                  if (count == 0) return const SizedBox.shrink();
+                  return Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    color: Colors.orange.shade700,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const Icon(
+                          Icons.cloud_upload_outlined,
+                          color: Colors.white,
+                          size: 16,
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '$count vente(s) en attente de synchronisation',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
           ),
-          FlashyTabBarItem(
-            icon: const Icon(Icons.storefront, size: 28),
-            title: Text("Produits".tr()),
-          ),
-          FlashyTabBarItem(
-            icon: const Icon(Icons.shopping_cart, size: 28),
-            title: Text("Panier".tr()),
-          ),
-          FlashyTabBarItem(
-            icon: const Icon(Icons.bar_chart, size: 28),
-            title: Text("Rapport".tr()),
+          FlashyTabBar(
+            selectedIndex: currentIndex,
+            onItemSelected: setCurrentIndex,
+            backgroundColor: Theme.of(context).colorScheme.primary,
+            items: [
+              FlashyTabBarItem(
+                icon: const Icon(Icons.home, size: 28),
+                title: Text("Accueil".tr()),
+              ),
+              FlashyTabBarItem(
+                icon: const Icon(Icons.storefront, size: 28),
+                title: Text("Produits".tr()),
+              ),
+              FlashyTabBarItem(
+                icon: const Icon(Icons.shopping_cart, size: 28),
+                title: Text("Panier".tr()),
+              ),
+              FlashyTabBarItem(
+                icon: const Icon(Icons.bar_chart, size: 28),
+                title: Text("Rapport".tr()),
+              ),
+            ],
           ),
         ],
       ),

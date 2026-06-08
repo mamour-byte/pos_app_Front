@@ -4,7 +4,7 @@ class CustomButton extends StatelessWidget {
   final String text;
   final VoidCallback? onPressed;
 
-  const CustomButton({required this.text, required this.onPressed, super.key });
+  const CustomButton({required this.text, required this.onPressed, super.key, required bool isLoading });
 
   @override
   Widget build(BuildContext context) {

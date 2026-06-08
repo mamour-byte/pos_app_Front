@@ -3,13 +3,19 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:local_auth/local_auth.dart';
 
-import '../../presentation/providers/providers.dart';
+import '../../core/security/auth_service.dart';
+import '../../core/security/pin_attempts_service.dart';
+import '../../core/security/device_service.dart';
+import '../../core/security/pin_service.dart';
+import '../../core/security/auth_storage.dart';
 import '../../main.dart';
+import '../../services/http_service.dart';
+import 'login.dart';
 
 class PinLoginPage extends ConsumerStatefulWidget {
   final String userName;
-  final String? userAvatar; // URL optionnelle
-  final String phoneNumber; // Numéro de téléphone requis
+  final String? userAvatar;
+  final String phoneNumber;
 
   const PinLoginPage({
     super.key,
@@ -29,10 +35,12 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
 
   String _pin = '';
   bool _hasError = false;
+  bool _isLockedOut = false;
+  int _lockoutRemainingMinutes = 0;
+  int _remainingAttempts = 5;
   bool _biometricAvailable = false;
-  BiometricType? _biometricType; // face / fingerprint / iris
+  BiometricType? _biometricType;
 
-  // Animations
   late AnimationController _shakeController;
   late Animation<double> _shakeAnimation;
   late AnimationController _dotController;
@@ -41,7 +49,6 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
   void initState() {
     super.initState();
 
-    // Shake animation on wrong PIN
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 500),
@@ -54,13 +61,13 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
       TweenSequenceItem(tween: Tween(begin: 8, end: 0), weight: 1),
     ]).animate(CurvedAnimation(parent: _shakeController, curve: Curves.linear));
 
-    // Dot fill animation
     _dotController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 150),
     );
 
     _checkBiometrics();
+    _checkLockoutStatus();
   }
 
   @override
@@ -69,8 +76,6 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
     _dotController.dispose();
     super.dispose();
   }
-
-  // ─── Biometrics ──────────────────────────────────────────────────────────────
 
   Future<void> _checkBiometrics() async {
     try {
@@ -93,35 +98,53 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
         }
       });
 
-      // Auto-trigger biometric after short delay
-      if (_biometricAvailable) {
-        await Future.delayed(const Duration(milliseconds: 600));
+      if (_biometricAvailable && mounted) {
+        await Future.delayed(const Duration(milliseconds: 800));
         if (mounted) _authenticate();
       }
-    } catch (_) {
-      // Biometric non disponible sur cet appareil
+    } catch (_) {}
+  }
+
+  Future<void> _checkLockoutStatus() async {
+    final lockStatus = await PinAttemptsService.isLockedOut();
+    if (lockStatus.locked && lockStatus.remainingMs != null) {
+      setState(() {
+        _isLockedOut = true;
+        _lockoutRemainingMinutes = (lockStatus.remainingMs! / 60000).ceil();
+      });
     }
   }
 
   Future<void> _authenticate() async {
-    if (!_biometricAvailable) return;
     try {
       final authenticated = await _localAuth.authenticate(
-        localizedReason: 'Confirmer votre identité',
+        localizedReason: 'Authentifiez-vous pour déverrouiller',
         options: const AuthenticationOptions(
-          biometricOnly: true,
           stickyAuth: true,
+          biometricOnly: true,
         ),
       );
+
       if (authenticated && mounted) {
-        _onSuccess();
+        await _onBiometricSuccess();
       }
-    } on PlatformException {
-      // Ignoré — l'utilisateur peut utiliser le PIN
-    }
+    } catch (e) {}
   }
 
-  // ─── PIN Logic ────────────────────────────────────────────────────────────────
+  Future<void> _onBiometricSuccess() async {
+    HapticFeedback.mediumImpact();
+    await PinAttemptsService.clearAttempts();
+
+    final authService = AuthService(dio: HttpService().dio);
+    final unlockResult = await authService.unlockWithBiometrics();
+
+    if (unlockResult.success && mounted) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const MainApp()),
+      );
+    }
+  }
 
   void _onKeyPressed(String key) {
     if (_pin.length >= _pinLength) return;
@@ -145,18 +168,33 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
   }
 
   Future<void> _verifyPin() async {
-    await ref
-        .read(authProvider.notifier)
-        .loginWithPin(phoneNumber: widget.phoneNumber, pin: _pin);
+    final lockStatus = await PinAttemptsService.isLockedOut();
+    if (lockStatus.locked) {
+      setState(() {
+        _isLockedOut = true;
+        _lockoutRemainingMinutes = (lockStatus.remainingMs! / 60000).ceil();
+      });
+      return;
+    }
+
+    final deviceId = await DeviceService.getOrCreateDeviceId();
+    final isValid = await PinService.verifyPin(_pin, deviceId);
 
     if (!mounted) return;
 
-    final state = ref.read(authProvider);
-    if (state.isAuthenticated) {
-      _onSuccess();
+    if (isValid) {
+      await _onSuccess();
     } else {
+      final result = await PinAttemptsService.recordFailedAttempt();
+      setState(() {
+        _hasError = true;
+        _remainingAttempts = result.remaining;
+        if (result.locked) {
+          _isLockedOut = true;
+          _lockoutRemainingMinutes = 15;
+        }
+      });
       HapticFeedback.heavyImpact();
-      setState(() => _hasError = true);
       await _shakeController.forward(from: 0);
       await Future.delayed(const Duration(milliseconds: 200));
       if (mounted) {
@@ -170,13 +208,32 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
 
   Future<void> _onSuccess() async {
     HapticFeedback.mediumImpact();
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (_) => const MainApp()),
-    );
-  }
 
-  // ─── Widgets ──────────────────────────────────────────────────────────────────
+    await PinAttemptsService.clearAttempts();
+
+    final authService = AuthService(dio: HttpService().dio);
+    final unlockResult = await authService.unlockWithPin(_pin);
+
+    if (unlockResult.success) {
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(builder: (_) => const MainApp()),
+      );
+    } else {
+      setState(() {
+        _pin = '';
+        _hasError = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text('Code PIN invalide ou session corrompue.'),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      );
+    }
+  }
 
   String get _initials {
     final parts = widget.userName.trim().split(' ');
@@ -307,7 +364,6 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
             ),
           ),
         ),
-        // Dernière rangée : biométrie | 0 | effacer
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -393,11 +449,51 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
     );
   }
 
-  // ─── Build ────────────────────────────────────────────────────────────────────
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+
+    if (_isLockedOut) {
+      return Scaffold(
+        backgroundColor: theme.colorScheme.surface,
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.lock_clock,
+                  size: 80,
+                  color: theme.colorScheme.error,
+                ),
+                const SizedBox(height: 24),
+                Text(
+                  'Trop de tentatives incorrectes',
+                  style: theme.textTheme.titleLarge,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Réessayez dans $_lockoutRemainingMinutes minute(s)',
+                  style: theme.textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 32),
+                ElevatedButton.icon(
+                  onPressed: () => Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LoginPage()),
+                  ),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('PIN oublié ?'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Scaffold(
       backgroundColor: theme.colorScheme.surface,
@@ -410,16 +506,29 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
               _buildAvatar(theme),
               const Spacer(flex: 2),
               _buildPinDots(theme),
+              if (_hasError)
+                Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: Text(
+                    'PIN incorrect. $_remainingAttempts tentative(s) restante(s).',
+                    style: TextStyle(
+                      color: theme.colorScheme.error,
+                      fontSize: 14,
+                    ),
+                  ),
+                ),
               const Spacer(flex: 3),
               _buildKeypad(theme),
               const Spacer(flex: 1),
-              // Lien "Autre compte"
               TextButton(
-                onPressed: () => Navigator.pop(context),
+                onPressed: () => Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(builder: (_) => const LoginPage()),
+                ),
                 child: Text(
-                  'Utiliser un autre compte',
+                  'PIN oublié ?',
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withOpacity(0.4),
+                    color: theme.colorScheme.primary,
                   ),
                 ),
               ),

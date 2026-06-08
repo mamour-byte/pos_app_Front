@@ -53,7 +53,7 @@ class HttpService {
         connectTimeout: ApiConfig.connectTimeout,
         receiveTimeout: ApiConfig.receiveTimeout,
         sendTimeout: ApiConfig.sendTimeout,
-        responseType: ResponseType.plain,
+        responseType: ResponseType.json,
         headers: const {
           'Accept': 'application/json',
           'Content-Type': 'application/json',
@@ -69,17 +69,32 @@ class HttpService {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onError: (error, handler) async {
+          final path = error.requestOptions.path;
+          
+          // STRICT : Ne jamais retry les routes d'auth ou d'OTP
+          if (path.contains('/auth/phone') || 
+              path.contains('/otp/') || 
+              path.contains('/login')) {
+            return handler.next(error);
+          }
+
           if (error.response?.statusCode == 429) {
             final retryCount =
                 error.requestOptions.extra['retryCount'] as int? ?? 0;
             if (retryCount < ApiConfig.maxRetryAttempts) {
-              await Future.delayed(Duration(seconds: 1 << retryCount));
-              error.requestOptions.extra['retryCount'] = retryCount + 1;
-              final retried = await _dio.fetch(error.requestOptions);
-              return handler.resolve(retried);
+              try {
+                await Future.delayed(Duration(seconds: 1 << retryCount));
+                error.requestOptions.extra['retryCount'] = retryCount + 1;
+                final retried = await _dio.fetch(error.requestOptions);
+                return handler.resolve(retried);
+              } on DioException catch (retryError) {
+                return handler.next(retryError);
+              } catch (e) {
+                return handler.next(error);
+              }
             }
           }
-          handler.next(error);
+          return handler.next(error);
         },
       ),
     );
@@ -260,34 +275,28 @@ class HttpService {
   ) async {
     try {
       final response = await request();
-      response.data = _decodePayload(response.data);
       return response;
     } on DioException catch (error) {
-      final response = error.response;
-      if (response != null) {
-        response.data = _decodePayload(response.data);
-        return response;
+      // Si on a une réponse du serveur (ex: 429, 401, 500)
+      if (error.response != null) {
+        return error.response!;
       }
 
+      // Erreur de connexion (Timeout, pas d'internet, etc.)
       throw HttpServiceException(
         _mapNetworkError(error),
-        statusCode: error.response?.statusCode,
+        statusCode: null,
+      );
+    } catch (e) {
+      throw HttpServiceException(
+        'Une erreur inattendue est survenue',
+        statusCode: null,
       );
     }
   }
 
   dynamic _decodePayload(dynamic rawData) {
-    if (rawData == null) return null;
-    if (rawData is! String) return rawData;
-
-    final jsonString = rawData.trim();
-    if (jsonString.isEmpty) return null;
-
-    try {
-      return jsonDecode(jsonString);
-    } catch (_) {
-      return rawData;
-    }
+    return rawData;
   }
 
   String _mapNetworkError(DioException error) {

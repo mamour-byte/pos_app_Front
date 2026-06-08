@@ -1,8 +1,8 @@
 import 'dart:async';
-import 'dart:convert';
 import 'package:dio/dio.dart';
-import '../config/api_config.dart';
 import '../security/token_manager.dart';
+import '../security/device_service.dart';
+import '../security/auth_storage.dart';
 
 /// Interceptor Dio responsable de :
 /// 1. Injecter le Bearer token sur chaque requête
@@ -32,15 +32,21 @@ class AuthInterceptor extends Interceptor {
     print('[DEBUG] AuthInterceptor.onRequest: path=${options.path}');
     // Routes publiques — pas de token nécessaire
     if (_isPublicRoute(options.path)) {
-      print('[DEBUG] AuthInterceptor.onRequest: Public route detected, skipping authorization header injection');
+      print(
+        '[DEBUG] AuthInterceptor.onRequest: Public route detected, skipping authorization header injection',
+      );
       return handler.next(options);
     }
 
     final token = await TokenManager.getAccessToken();
-    print('[DEBUG] AuthInterceptor.onRequest: Fetched token (empty=${token == null || token.isEmpty})');
+    print(
+      '[DEBUG] AuthInterceptor.onRequest: Fetched token (empty=${token == null || token.isEmpty})',
+    );
     if (token != null && token.isNotEmpty) {
       options.headers['Authorization'] = 'Bearer $token';
-      print('[DEBUG] AuthInterceptor.onRequest: Added Authorization Bearer header');
+      print(
+        '[DEBUG] AuthInterceptor.onRequest: Added Authorization Bearer header',
+      );
     }
 
     handler.next(options);
@@ -53,13 +59,15 @@ class AuthInterceptor extends Interceptor {
     DioException err,
     ErrorInterceptorHandler handler,
   ) async {
-    print('[DEBUG] AuthInterceptor.onError: path=${err.requestOptions.path}, statusCode=${err.response?.statusCode}');
+    print(
+      '[DEBUG] AuthInterceptor.onError: path=${err.requestOptions.path}, statusCode=${err.response?.statusCode}',
+    );
     if (err.response?.statusCode != 401) {
       return handler.next(err);
     }
 
     // Éviter de boucler sur la route de refresh elle-même
-    if (err.requestOptions.path.contains(ApiEndpoints.refreshToken)) {
+    if (err.requestOptions.path.contains('/auth/refresh')) {
       await _expireSession();
       return handler.next(err);
     }
@@ -102,49 +110,48 @@ class AuthInterceptor extends Interceptor {
   // ── Helpers ─────────────────────────────────────────────────────────────────
 
   bool _isPublicRoute(String path) =>
-      path.contains(ApiEndpoints.login) ||
-      path.contains(ApiEndpoints.register) ||
-      path.contains(ApiEndpoints.refreshToken);
+      path.contains('/auth/phone') ||
+      path.contains('/auth/refresh') ||
+      path.contains('/auth/logout');
 
   Future<String?> _doRefresh() async {
-    final refreshToken = await TokenManager.getRefreshToken();
-    if (refreshToken == null) return null;
+    final session = await AuthStorage.getStoredSession();
+    if (session == null) return null;
+
+    final deviceId = await DeviceService.getOrCreateDeviceId();
 
     try {
       final response = await _dio.post(
-        ApiEndpoints.refreshToken,
-        data: {'refreshToken': refreshToken},
+        '/auth/refresh',
+        data: {'refreshToken': session.refreshToken, 'deviceId': deviceId},
         options: Options(headers: {'Authorization': null}),
       );
 
       if (response.statusCode == 200 && response.data != null) {
-        final dynamic rawData = response.data;
-        final Map<String, dynamic> data;
-        if (rawData is String) {
-          data = jsonDecode(rawData) as Map<String, dynamic>;
-        } else {
-          data = rawData as Map<String, dynamic>;
-        }
+        final data = response.data as Map<String, dynamic>;
 
-        final newToken = data['accessToken'] as String;
-        await TokenManager.updateAccessToken(newToken);
-        return newToken;
+        final newAccessToken = (data['access_token'] ?? data['accessToken'] ?? '').toString();
+        final newRefreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
+
+        // Mettre à jour les tokens
+        await TokenManager.updateAccessToken(newAccessToken);
+        await AuthStorage.updateRefreshToken(newRefreshToken);
+
+        return newAccessToken;
       }
     } catch (_) {}
 
     return null;
   }
 
-  Future<Response<dynamic>> _retry(
-    RequestOptions options,
-    String newToken,
-  ) {
+  Future<Response<dynamic>> _retry(RequestOptions options, String newToken) {
     options.headers['Authorization'] = 'Bearer $newToken';
     return _dio.fetch(options);
   }
 
   Future<void> _expireSession() async {
     await TokenManager.clearAll();
+    await AuthStorage.clearSession();
     onSessionExpired?.call();
   }
 

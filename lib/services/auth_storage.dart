@@ -7,6 +7,9 @@ class AuthStorage {
   AuthStorage._();
 
   static const _legacyPrefKey = 'token';
+  static const _storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+  );
 
   static Future<String?> getToken() async {
     final token = await SecureStorageService.getAccessToken();

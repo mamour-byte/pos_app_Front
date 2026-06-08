@@ -12,6 +12,7 @@ class ProductModel {
   final String companyId;
   final String? categoryId;
   final String? categoryName;
+  final bool trackStock;
 
   const ProductModel({
     required this.id,
@@ -25,13 +26,14 @@ class ProductModel {
     required this.companyId,
     this.categoryId,
     this.categoryName,
+    this.trackStock = false,
   });
 
   factory ProductModel.fromJson(Map<String, dynamic> json) => ProductModel(
     id: json['id'] as String,
     name: json['name'] as String,
     price: (json['price'] as num).toDouble(),
-    stock: (json['stock'] as num?)?.toInt() ?? 0,
+    stock: _parseStock(json),
     sku: json['sku'] as String?,
     barcode: json['barcode'] as String?,
     isArchived: json['isArchived'] as bool? ?? false,
@@ -41,7 +43,33 @@ class ProductModel {
     categoryName: json['category'] != null && json['category'] is Map
         ? (json['category'] as Map<String, dynamic>)['name'] as String?
         : null,
+    trackStock: json['trackStock'] as bool? ?? false,
   );
+
+  static int _parseStock(Map<String, dynamic> json) {
+    // Si trackStock est false, le stock n'est pas suivi
+    final trackStock = json['trackStock'] as bool? ?? false;
+    if (!trackStock) return 0;
+    
+    // Essayer de lire depuis le tableau stocks (par branche)
+    if (json['stocks'] is List && json['stocks'] != null) {
+      final stocks = json['stocks'] as List;
+      if (stocks.isNotEmpty) {
+        // Prendre le stock de la première branche ou faire la somme
+        final totalStock = stocks.fold<int>(0, (sum, item) {
+          if (item is Map<String, dynamic>) {
+            final stock = item['stock'] as num?;
+            return sum + (stock?.toInt() ?? 0);
+          }
+          return sum;
+        });
+        return totalStock;
+      }
+    }
+    
+    // Fallback: lire le champ stock à la racine
+    return (json['stock'] as num?)?.toInt() ?? 0;
+  }
 
   Product toEntity() => Product(
     id: id,
@@ -55,6 +83,7 @@ class ProductModel {
     companyId: companyId,
     categoryId: categoryId,
     categoryName: categoryName,
+    trackStock: trackStock,
   );
 }
 

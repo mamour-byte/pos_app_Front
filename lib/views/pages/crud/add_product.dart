@@ -20,6 +20,7 @@ class _AddProductState extends ConsumerState<AddProduct> {
   final TextEditingController _newCategoryController = TextEditingController();
   bool _loading = false;
   String? _selectedCategoryId;
+  bool _trackStock = false;
 
   @override
   void initState() {
@@ -33,24 +34,33 @@ class _AddProductState extends ConsumerState<AddProduct> {
     if (_formKey.currentState!.validate()) {
       setState(() => _loading = true);
 
-      final response = await createProduct(
-        _nameController.text.trim(),
-        double.tryParse(_priceController.text.trim()) ?? 0,
-        int.tryParse(_stockController.text.trim()) ?? 0,
+      final success = await ref.read(productProvider.notifier).createProduct(
+        name: _nameController.text.trim(),
+        price: double.tryParse(_priceController.text.trim()) ?? 0,
+        stock: _trackStock ? (int.tryParse(_stockController.text.trim()) ?? 0) : null,
         categoryId: _selectedCategoryId,
+        trackStock: _trackStock,
       );
 
       setState(() => _loading = false);
 
-      if (response.error == null) {
+      if (success) {
+        ScaffoldMessenger.of(context).clearSnackBars();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('✅ Produit ajouté avec succès')),
+          const SnackBar(
+            content: Text('✅ Produit ajouté avec succès'),
+            duration: Duration(seconds: 3),
+          ),
         );
-        Navigator.pop(context, true); // pour recharger automatiquement la liste
+        Navigator.pop(context, true);
       } else {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('❌ ${response.error}')));
+        ScaffoldMessenger.of(context).clearSnackBars();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('❌ Erreur lors de la création du produit'),
+            duration: Duration(seconds: 3),
+          ),
+        );
       }
     }
   }
@@ -78,8 +88,12 @@ class _AddProductState extends ConsumerState<AddProduct> {
           ElevatedButton(
             onPressed: () async {
               if (_newCategoryController.text.trim().isEmpty) {
+                ScaffoldMessenger.of(dialogContext).clearSnackBars();
                 ScaffoldMessenger.of(dialogContext).showSnackBar(
-                  const SnackBar(content: Text('Le nom est requis')),
+                  const SnackBar(
+                    content: Text('Le nom est requis'),
+                    duration: Duration(seconds: 2),
+                  ),
                 );
                 return;
               }
@@ -97,8 +111,12 @@ class _AddProductState extends ConsumerState<AddProduct> {
     );
 
     if (result == true && mounted) {
+      ScaffoldMessenger.of(context).clearSnackBars();
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('✅ Catégorie créée avec succès')),
+        const SnackBar(
+          content: Text('✅ Catégorie créée avec succès'),
+          duration: Duration(seconds: 3),
+        ),
       );
     }
   }
@@ -143,20 +161,37 @@ class _AddProductState extends ConsumerState<AddProduct> {
                 },
               ),
               const SizedBox(height: 16),
-              CustomInput(
-                controller: _stockController,
-                label: "Stock disponible",
-                hintText: "Ex: 10",
-                icon: Icons.inventory_2,
-                validator: (value) {
-                  if (value == null || value.isEmpty)
-                    return "Ce champ est requis";
-                  final parsed = int.tryParse(value);
-                  if (parsed == null || parsed < 0)
-                    return "Entrez une quantité valide";
-                  return null;
+              SwitchListTile(
+                title: const Text('Suivre le stock'),
+                subtitle: const Text('Activer le suivi des stocks pour ce produit'),
+                value: _trackStock,
+                onChanged: (value) {
+                  setState(() {
+                    _trackStock = value;
+                    if (!value) {
+                      _stockController.clear();
+                    }
+                  });
                 },
+                contentPadding: EdgeInsets.zero,
               ),
+              if (_trackStock) ...[
+                const SizedBox(height: 16),
+                CustomInput(
+                  controller: _stockController,
+                  label: "Stock disponible",
+                  hintText: "Ex: 10",
+                  icon: Icons.inventory_2,
+                  validator: (value) {
+                    if (value == null || value.isEmpty)
+                      return "Ce champ est requis";
+                    final parsed = int.tryParse(value);
+                    if (parsed == null || parsed < 0)
+                      return "Entrez une quantité valide";
+                    return null;
+                  },
+                ),
+              ],
               const SizedBox(height: 16),
               Consumer(
                 builder: (context, ref, child) {

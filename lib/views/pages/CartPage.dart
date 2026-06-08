@@ -1,16 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/database/app_database.dart' hide Product;
 import '../../models/product.dart';
 import '../../models/recipt.dart';
 import '../../models/user.dart';
+import '../../domain/entities/sale.dart';
 import '../../presentation/providers/providers.dart';
+import '../../presentation/providers/offline/offline_providers.dart';
 import '../../provider/app_providers.dart';
 import '../../services/user_services.dart';
-import '../../domain/entities/sale.dart' as domain;
 import '../../data/repositories/settings_repository.dart';
 import 'widgets/cart/cart_sections.dart';
-
 
 class CartPage extends ConsumerStatefulWidget {
   const CartPage({super.key});
@@ -19,7 +20,8 @@ class CartPage extends ConsumerStatefulWidget {
   ConsumerState<CartPage> createState() => _CartPageState();
 }
 
-class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMixin {
+class _CartPageState extends ConsumerState<CartPage>
+    with TickerProviderStateMixin {
   bool isSubmitting = false;
   String _selectedPaymentMethod = 'CASH';
   late AnimationController _animationController;
@@ -82,7 +84,10 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
     return _currentUser;
   }
 
-  Future<void> handleSaleSubmission(List<dynamic> cartItems, String paymentMethod) async {
+  Future<void> handleSaleSubmission(
+    List<dynamic> cartItems,
+    String paymentMethod,
+  ) async {
     if (cartItems.isEmpty || isSubmitting) return;
 
     setState(() => isSubmitting = true);
@@ -91,27 +96,51 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
     try {
       final products = cartItems
           .whereType<Product>()
-          .map((item) => item.copyWithQuantity(item.quantity))
+          .map(
+            (item) => Product(
+              id: item.id,
+              name: item.name,
+              price: item.price,
+              stock: item.stock,
+              isActive: item.isActive,
+              companyId: item.companyId,
+              trackStock: item.trackStock,
+              createdAt: item.createdAt,
+              quantity: item.quantity,
+            ),
+          )
           .toList();
 
-      final saleItems = products.map((p) => domain.SaleItem(
-        productId: p.id,
-        quantity: p.quantity,
-        price: p.price,
-      )).toList();
+      final saleItems = products
+          .map((p) => SaleItem(
+                productId: p.id,
+                quantity: p.quantity,
+                price: p.price,
+              ))
+          .toList();
+
+      final connectivityService = ref.read(connectivityServiceProvider);
+
+      // Récupérer l'utilisateur courant depuis authProvider
+      final currentUser = ref.read(authProvider).user;
+
+      if (currentUser == null || currentUser.branchId == null) {
+        _showErrorNotification('Erreur: utilisateur ou boutique non configuré');
+        return;
+      }
 
       final sale = await ref.read(saleProvider.notifier).createSale(
         items: saleItems,
         paymentMethod: paymentMethod,
+        branchId: currentUser.branchId,
       );
-      
-      if (!mounted) return;
 
       if (sale == null) {
-        _showErrorNotification();
-        HapticFeedback.vibrate();
-        return;
+        final error = ref.read(saleProvider).error ?? "Échec de l'enregistrement de la vente";
+        throw Exception(error);
       }
+
+      if (!mounted) return;
 
       final printed = await _printReceiptAutomatically(products);
       if (!mounted) return;
@@ -119,7 +148,12 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
       ref.read(cartProvider.notifier).clearCart();
 
       if (printed) {
-        _showSuccessNotification();
+        final isOnline = await connectivityService.isOnline();
+        _showSuccessNotification(
+          isOnline
+              ? 'Vente enregistrée et synchronisée'
+              : 'Vente enregistrée hors-ligne',
+        );
         HapticFeedback.heavyImpact();
       } else {
         _showPrintErrorNotification();
@@ -128,7 +162,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
     } catch (e) {
       debugPrint("Erreur lors de la soumission: $e");
       if (mounted) {
-        _showErrorNotification();
+        _showErrorNotification(e.toString());
       }
       HapticFeedback.vibrate();
     } finally {
@@ -179,8 +213,8 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
     }
   }
 
-
-  void _showSuccessNotification() {
+  void _showSuccessNotification([String message = 'Vente réussie']) {
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Container(
@@ -206,8 +240,8 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      "Vente enregistrée !",
-                      style: TextStyle(
+                      message,
+                      style: const TextStyle(
                         fontWeight: FontWeight.w600,
                         fontSize: 16,
                         color: Colors.white,
@@ -228,7 +262,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
         ),
         backgroundColor: Colors.green,
         behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 4),
+        duration: const Duration(seconds: 3),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
       ),
@@ -236,7 +270,8 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
     _showSystemNotification();
   }
 
-  void _showErrorNotification() {
+  void _showErrorNotification([String message = 'Erreur lors de la vente']) {
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Container(
@@ -261,7 +296,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
+                    const Text(
                       "Erreur de vente",
                       style: TextStyle(
                         fontWeight: FontWeight.w600,
@@ -270,7 +305,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
                       ),
                     ),
                     Text(
-                      "Impossible d'enregistrer la transaction",
+                      message,
                       style: TextStyle(
                         fontSize: 14,
                         color: Colors.white.withOpacity(0.9),
@@ -300,12 +335,13 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
   }
 
   void _showPrintSuccessNotification() {
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Row(
+        content: const Row(
           children: [
             Icon(Icons.print, color: Colors.white),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Text("Ticket imprimé avec succès"),
           ],
         ),
@@ -319,12 +355,13 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
   }
 
   void _showPrintErrorNotification() {
+    ScaffoldMessenger.of(context).clearSnackBars();
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Row(
+        content: const Row(
           children: [
             Icon(Icons.print_disabled, color: Colors.white),
-            const SizedBox(width: 8),
+            SizedBox(width: 8),
             Expanded(child: Text("Vente enregistrée mais erreur d'impression")),
           ],
         ),
@@ -401,10 +438,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
                       },
                       onDelete: (index) {
                         HapticFeedback.mediumImpact();
-                        _showDeleteItemDialog(
-                          index,
-                          cartItems[index].name,
-                        );
+                        _showDeleteItemDialog(index, cartItems[index].name);
                       },
                     ),
             ),
@@ -418,7 +452,8 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
                     setState(() => _selectedPaymentMethod = value);
                   }
                 },
-                onSubmit: () => handleSaleSubmission(cartItems, _selectedPaymentMethod),
+                onSubmit: () =>
+                    handleSaleSubmission(cartItems, _selectedPaymentMethod),
               ),
           ],
         ),
@@ -449,7 +484,9 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
               decoration: InputDecoration(
                 labelText: 'Adresse IP de l\'imprimante',
                 hintText: '192.168.1.100',
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
             const SizedBox(height: 16),
@@ -478,7 +515,7 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
 
               Navigator.pop(context);
               await SettingsRepository().setPrinterIp(ipAddress);
-              
+
               final success = await ReceiptPrinter.connectPrinter(ipAddress);
 
               // VÉRIFIER SI LE WIDGET EST TOUJOURS LÀ AVANT D'UTILISER LE CONTEXT
@@ -511,7 +548,9 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
             Text('Supprimer l\'article'),
           ],
         ),
-        content: Text('Êtes-vous sûr de vouloir supprimer "$itemName" du panier ?'),
+        content: Text(
+          'Êtes-vous sûr de vouloir supprimer "$itemName" du panier ?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -543,7 +582,9 @@ class _CartPageState extends ConsumerState<CartPage> with TickerProviderStateMix
             Text('Vider le panier'),
           ],
         ),
-        content: Text('Êtes-vous sûr de vouloir vider complètement le panier ?'),
+        content: Text(
+          'Êtes-vous sûr de vouloir vider complètement le panier ?',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),

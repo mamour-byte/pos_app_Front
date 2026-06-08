@@ -69,7 +69,10 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
 
     if (response.error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(response.error!)),
+        SnackBar(
+          content: Text(response.error!),
+          duration: const Duration(seconds: 3),
+        ),
       );
       return;
     }
@@ -79,6 +82,7 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Erreur: URL de redirection non recue'),
+          duration: Duration(seconds: 3),
         ),
       );
       return;
@@ -433,6 +437,7 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
                       ScaffoldMessenger.of(context).showSnackBar(
                         const SnackBar(
                           content: Text('Veuillez entrer un numero'),
+                          duration: Duration(seconds: 2),
                         ),
                       );
                       return;

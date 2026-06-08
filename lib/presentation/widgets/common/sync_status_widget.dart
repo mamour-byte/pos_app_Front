@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/offline/sync_manager.dart';
+import '../../../core/sync/sync_service.dart';
 import '../../providers/providers.dart';
 
 /// Badge compact à placer dans une AppBar ou un header.

@@ -11,6 +11,7 @@ class Product {
   final DateTime? createdAt;
   final String? categoryId;
   final String? categoryName;
+  final bool trackStock;
 
   const Product({
     required this.id,
@@ -25,6 +26,7 @@ class Product {
     this.createdAt,
     this.categoryId,
     this.categoryName,
+    this.trackStock = false,
   });
 
   bool get isInStock => stock > 0 && !isArchived;
@@ -44,6 +46,7 @@ class Product {
     String? barcode,
     String? categoryId,
     String? categoryName,
+    bool? trackStock,
   }) {
     return Product(
       id: id ?? this.id,
@@ -58,6 +61,7 @@ class Product {
       createdAt: createdAt,
       categoryId: categoryId ?? this.categoryId,
       categoryName: categoryName ?? this.categoryName,
+      trackStock: trackStock ?? this.trackStock,
     );
   }
 

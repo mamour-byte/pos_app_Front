@@ -38,6 +38,7 @@ class ProductNotifier extends StateNotifier<ProductState> {
     String? barcode,
     String? branchId,
     String? categoryId,
+    bool? trackStock,
   }) async {
     final result = await _repository.createProduct(
       name: name,
@@ -47,6 +48,7 @@ class ProductNotifier extends StateNotifier<ProductState> {
       barcode: barcode,
       branchId: branchId,
       categoryId: categoryId,
+      trackStock: trackStock,
     );
     return result.fold((_) => false, (product) {
       if (state.hasData) {

@@ -474,6 +474,7 @@ class DetailSalePage extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Fonction de modification à implémenter"),
+        duration: const Duration(seconds: 3),
         action: SnackBarAction(
           label: "OK",
           onPressed: () {},
@@ -487,6 +488,7 @@ class DetailSalePage extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Génération du ticket à implémenter"),
+        duration: const Duration(seconds: 3),
         action: SnackBarAction(
           label: "OK",
           onPressed: () {},
@@ -500,6 +502,7 @@ class DetailSalePage extends StatelessWidget {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Fonction de partage à implémenter"),
+        duration: const Duration(seconds: 3),
         action: SnackBarAction(
           label: "OK",
           onPressed: () {},

@@ -149,7 +149,8 @@ class AuthRemoteDataSource {
       data: {'phoneNumber': phoneNumber, 'purpose': purpose, 'code': code},
     );
     _assertSuccess(response.statusCode, response.data);
-    return (response.data as Map<String, dynamic>)['otpToken'] as String;
+    final data = response.data as Map<String, dynamic>;
+    return (data['otpToken'] ?? data['otp_token'] ?? '').toString();
   }
 
   Future<AuthResponseModel> registerWithPhone({

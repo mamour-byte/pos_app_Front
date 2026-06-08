@@ -40,6 +40,7 @@ abstract class ProductRepository {
     String? barcode,
     String? branchId,
     String? categoryId,
+    bool? trackStock,
   });
 
   /// Met à jour un produit existant

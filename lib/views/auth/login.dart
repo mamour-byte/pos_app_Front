@@ -1,13 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pos_app/views/auth/register.dart';
-
 import '../../core/navigation/app_navigation.dart';
 import '../../core/security/user_preferences.dart';
-import '../../presentation/providers/providers.dart';
+import '../../core/security/auth_service.dart';
 import '../../widgets/custom_button.dart';
 import '../../widgets/custom_input.dart';
+import '../../services/http_service.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
@@ -31,6 +33,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
   int _phoneStep = 1;
   final String _countryCode = '+221';
   String? _otpToken;
+  bool _isLoading = false;
+
+  // Countdown timer for Rate Limiting (429)
+  int _retrySeconds = 0;
+  Timer? _timer;
 
   @override
   void initState() {
@@ -48,6 +55,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
 
   @override
   void dispose() {
+    _timer?.cancel();
     _fadeController.dispose();
     _phoneController.dispose();
     _otpController.dispose();
@@ -73,67 +81,166 @@ class _LoginPageState extends ConsumerState<LoginPage>
     }
   }
 
-  Future<void> _onPhoneLoginPressed() async {
-    if (!(_phoneFormKey.currentState?.validate() ?? false)) return;
-
-    final phoneNumber = '$_countryCode${_phoneController.text.trim()}';
-
-    if (_phoneStep == 1) {
-      // Demander OTP pour login
-      await ref
-          .read(authProvider.notifier)
-          .requestOtp(phoneNumber: phoneNumber, purpose: 'login');
-      if (!mounted) return;
-      final state = ref.read(authProvider);
-      if (state.isOtpSent) {
-        _nextPhoneStep();
-      } else if (state.error != null) {
-        _showSnackBar(state.error!, isError: true);
-      }
-    } else if (_phoneStep == 2) {
-      // Vérifier OTP
-      await ref
-          .read(authProvider.notifier)
-          .verifyOtp(
-            phoneNumber: phoneNumber,
-            purpose: 'login',
-            code: _otpController.text.trim(),
-          );
-      if (!mounted) return;
-      final state = ref.read(authProvider);
-      if (state.isOtpVerified) {
-        _otpToken = state.otpToken;
-        _nextPhoneStep();
-      } else if (state.error != null) {
-        _showSnackBar(state.error!, isError: true);
-      }
-    } else if (_phoneStep == 3) {
-      // Connexion avec PIN sur nouvel appareil
-      if (_otpToken == null) {
-        _showSnackBar('Erreur: Token OTP manquant', isError: true);
+  void _startCountdown(int seconds) {
+    setState(() => _retrySeconds = seconds);
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
         return;
       }
-      await ref
-          .read(authProvider.notifier)
-          .loginNewDevice(
-            phoneNumber: phoneNumber,
-            otpToken: _otpToken!,
-            pin: _pinController.text.trim(),
-          );
+      if (_retrySeconds > 0) {
+        setState(() => _retrySeconds--);
+      } else {
+        timer.cancel();
+      }
+    });
+  }
+
+  Future<void> _onPhoneLoginPressed() async {
+    if (_isLoading || _retrySeconds > 0) return;
+    if (!(_phoneFormKey.currentState?.validate() ?? false)) return;
+
+    setState(() => _isLoading = true);
+    final phoneNumber = '$_countryCode${_phoneController.text.trim()}';
+
+    try {
+      if (_phoneStep == 1) {
+        await _requestOtp(phoneNumber);
+      } else if (_phoneStep == 2) {
+        await _verifyOtp(phoneNumber);
+      } else if (_phoneStep == 3) {
+        await _loginWithPin(phoneNumber);
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _requestOtp(String phoneNumber) async {
+    try {
+      final response = await HttpService().post(
+        '/auth/phone/otp/request',
+        data: {'phoneNumber': phoneNumber, 'purpose': 'login'},
+      );
+
       if (!mounted) return;
-      final state = ref.read(authProvider);
-      if (state.isAuthenticated && state.user != null) {
-        // Stocker les infos utilisateur pour la prochaine connexion biométrique/PIN
+
+      if (response.statusCode == 429) {
+        final retryAfter = response.data['retryAfter'] ?? 60;
+        _startCountdown(retryAfter is int ? retryAfter : int.tryParse(retryAfter.toString()) ?? 60);
+        _showSnackBar(_extractResponseError(response.data, 429), isError: true);
+        return;
+      }
+
+      if (!HttpService.isSuccessStatus(response.statusCode)) {
+        _showSnackBar(_extractResponseError(response.data, response.statusCode), isError: true);
+        return;
+      }
+
+      _nextPhoneStep();
+    } on HttpServiceException catch (e) {
+      if (mounted) _showSnackBar(e.message, isError: true);
+    } catch (e) {
+      if (mounted) _showSnackBar('Erreur réseau. Vérifiez votre connexion.', isError: true);
+    }
+  }
+
+  Future<void> _verifyOtp(String phoneNumber) async {
+    try {
+      final response = await HttpService().post(
+        '/auth/phone/otp/verify',
+        data: {
+          'phoneNumber': phoneNumber,
+          'purpose': 'login',
+          'code': _otpController.text.trim(),
+        },
+      );
+
+      if (!mounted) return;
+
+      if (response.statusCode == 429) {
+        final retryAfter = response.data['retryAfter'] ?? 60;
+        _startCountdown(retryAfter is int ? retryAfter : int.tryParse(retryAfter.toString()) ?? 60);
+        _showSnackBar(_extractResponseError(response.data, 429), isError: true);
+        return;
+      }
+
+      if (!HttpService.isSuccessStatus(response.statusCode)) {
+        _showSnackBar(_extractResponseError(response.data, response.statusCode), isError: true);
+        return;
+      }
+
+      final data = response.data as Map<String, dynamic>;
+      _otpToken = (data['otpToken'] ?? data['otp_token'])?.toString();
+      _nextPhoneStep();
+    } on HttpServiceException catch (e) {
+      if (mounted) _showSnackBar(e.message, isError: true);
+    } catch (e) {
+      if (mounted) _showSnackBar('Code OTP invalide ou expiré.', isError: true);
+    }
+  }
+
+  Future<void> _loginWithPin(String phoneNumber) async {
+    if (_otpToken == null) {
+      _showSnackBar('Erreur: Token OTP manquant', isError: true);
+      return;
+    }
+
+    try {
+      final authService = AuthService(dio: HttpService().dio);
+      final result = await authService.loginWithOtp(
+        phoneNumber: phoneNumber,
+        pin: _pinController.text.trim(),
+        otpToken: _otpToken!,
+      );
+
+      if (!mounted) return;
+
+      if (result.success && result.user != null) {
         await UserPreferences.saveUserInfo(
           phoneNumber: phoneNumber,
-          userName: state.user!.name,
-          avatar: state.user!.avatar,
+          userName: result.user!['name'],
+          avatar: result.user!['avatar'],
         );
         navigateToMainApp(context);
-      } else if (state.error != null) {
-        _showSnackBar(state.error!, isError: true);
+      } else {
+        if (result.statusCode == 429) {
+          final retryAfter = result.errorData?['retryAfter'] ?? 60;
+          _startCountdown(retryAfter is int ? retryAfter : int.tryParse(retryAfter.toString()) ?? 60);
+          _showSnackBar(_extractResponseError(result.errorData, 429), isError: true);
+        } else {
+          _showSnackBar(result.error ?? 'Identifiants incorrects. Vérifiez votre PIN.', isError: true);
+        }
       }
+    } on HttpServiceException catch (e) {
+      if (mounted) _showSnackBar(e.message, isError: true);
+    } catch (e) {
+      if (mounted) _showSnackBar('Erreur lors de la connexion.', isError: true);
     }
+  }
+
+  /// Extrait un message d'erreur lisible depuis la réponse, avec cas spécial 429
+  String _extractResponseError(dynamic data, int? statusCode) {
+    if (statusCode == 429) {
+      final retryAfter = data is Map ? data['retryAfter'] : null;
+      if (retryAfter != null) {
+        final minutes = (retryAfter as int) ~/ 60;
+        final seconds = retryAfter % 60;
+        if (minutes > 0) {
+          return 'Trop de tentatives. Réessayez dans $minutes min ${seconds}s.';
+        }
+        return 'Trop de tentatives. Réessayez dans ${seconds}s.';
+      }
+      return 'Trop de tentatives. Veuillez patienter avant de réessayer.';
+    }
+    if (statusCode == 404) {
+      return 'Numéro de téléphone non reconnu. Vérifiez ou créez un compte.';
+    }
+    return HttpService.extractErrorMessage(
+      data,
+      fallback: 'Une erreur est survenue. Veuillez réessayer.',
+    );
   }
 
   void _showSnackBar(String message, {bool isError = false}) {
@@ -145,6 +252,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
             ? Theme.of(context).colorScheme.error
             : Theme.of(context).colorScheme.primary,
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
         margin: const EdgeInsets.all(16),
       ),
@@ -244,8 +352,13 @@ class _LoginPageState extends ConsumerState<LoginPage>
                 Expanded(
                   flex: 2,
                   child: CustomButton(
-                    text: _phoneStep == 3 ? 'Terminer' : 'Continuer',
-                    onPressed: _onPhoneLoginPressed,
+                    text: _retrySeconds > 0
+                        ? 'Attendre ${_retrySeconds}s'
+                        : (_phoneStep == 3 ? 'Terminer' : 'Continuer'),
+                    onPressed: (_isLoading || _retrySeconds > 0)
+                        ? null
+                        : _onPhoneLoginPressed,
+                    isLoading: _isLoading,
                   ),
                 ),
               ],
@@ -408,7 +521,11 @@ class _LoginPageState extends ConsumerState<LoginPage>
               ),
             ),
             TextButton(
-              onPressed: () => _showSnackBar('Code renvoyé'),
+              onPressed: _isLoading
+                  ? null
+                  : () => _requestOtp(
+                        '$_countryCode${_phoneController.text.trim()}',
+                      ),
               style: TextButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
                 minimumSize: Size.zero,
@@ -417,7 +534,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
               child: Text(
                 'Renvoyer',
                 style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.primary,
+                  color: _isLoading
+                      ? theme.colorScheme.outline
+                      : theme.colorScheme.primary,
                   fontWeight: FontWeight.w600,
                 ),
               ),

@@ -119,7 +119,12 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
 
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text("Erreur: ${response.error}")));
+    ).showSnackBar(
+      SnackBar(
+        content: Text("Erreur: ${response.error}"),
+        duration: const Duration(seconds: 3),
+      ),
+    );
   }
 
   Future<void> loadMonthlyRevenueData() async {
@@ -146,7 +151,12 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
     setState(() => isLoadingMonthly = false);
     ScaffoldMessenger.of(
       context,
-    ).showSnackBar(SnackBar(content: Text("Erreur: ${response.error}")));
+    ).showSnackBar(
+      SnackBar(
+        content: Text("Erreur: ${response.error}"),
+        duration: const Duration(seconds: 3),
+      ),
+    );
   }
 
   Future<void> loadTopProducts() async {

@@ -1,9 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../services/http_service.dart';
-import '../../core/offline/sync_manager.dart';
+
 import '../../data/datasources/auth/auth_remote_datasource.dart';
-import '../../data/datasources/local/offline_sale_datasource.dart';
 import '../../data/datasources/product/product_remote_datasource.dart';
 import '../../data/datasources/product_category/product_category_remote_datasource.dart';
 import '../../data/datasources/sale/sale_remote_datasource.dart';
@@ -27,6 +26,7 @@ import '../../domain/usecases/product_category/create_category.dart';
 import '../../domain/usecases/product_category/delete_category.dart';
 import '../../domain/usecases/product_category/get_categories.dart';
 import '../../domain/usecases/product_category/update_category.dart';
+import 'offline/offline_providers.dart';
 
 // ── Infrastructure ────────────────────────────────────────────────────────────
 
@@ -67,21 +67,11 @@ final productCategoryRepositoryProvider = Provider<ProductCategoryRepository>(
   ),
 );
 
-final offlineSaleLocalDataSourceProvider = Provider<OfflineSaleLocalDataSource>(
-  (ref) => OfflineSaleLocalDataSource(),
-);
-
-final syncManagerProvider = Provider<SyncManager>(
-  (ref) => SyncManager(
-    ref.read(offlineSaleLocalDataSourceProvider),
-    ref.read(saleRemoteDataSourceProvider),
-  ),
-);
-
 final saleRepositoryProvider = Provider<SaleRepository>(
   (ref) => SaleRepositoryImpl(
     ref.read(saleRemoteDataSourceProvider),
-    ref.read(offlineSaleLocalDataSourceProvider),
+    ref.read(appDatabaseProvider),
+    ref.read(connectivityServiceProvider),
   ),
 );
 
@@ -124,6 +114,6 @@ final productCategoryProvider =
 final saleProvider = StateNotifierProvider<SaleNotifier, SaleState>(
   (ref) => SaleNotifier(
     ref.read(saleRepositoryProvider),
-    ref.read(syncManagerProvider),
+    ref.read(syncServiceProvider),
   ),
 );
