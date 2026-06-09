@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../core/layout/responsive_breakpoints.dart';
 import '../../core/navigation/app_navigation.dart';
+import '../../core/network/connectivity_service.dart';
 import '../../models/dashboard_summary.dart';
+import '../../presentation/providers/offline/offline_providers.dart';
 import '../../presentation/providers/providers.dart';
+import '../../presentation/widgets/common/sync_status_widget.dart';
 import '../../services/products_services.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
@@ -17,8 +21,10 @@ class ReportPage extends ConsumerStatefulWidget {
   ConsumerState<ReportPage> createState() => _ReportPageState();
 }
 
-class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStateMixin {
+class _ReportPageState extends ConsumerState<ReportPage>
+    with TickerProviderStateMixin {
   late final AnimationController _animationController;
+  StreamSubscription<ConnectionStatus>? _connectivitySubscription;
 
   bool _isLoading = true;
   double todayRevenue = 0.0;
@@ -51,11 +57,45 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshData();
+      _subscribeToConnectivityChanges();
+    });
+  }
+
+  void _subscribeToConnectivityChanges() {
+    final connectivityService = ref.read(connectivityServiceProvider);
+    _connectivitySubscription = connectivityService.statusStream.listen((
+      status,
+    ) {
+      if (!mounted) return;
+
+      final messenger = ScaffoldMessenger.of(context);
+      if (status == ConnectionStatus.offline) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Vous êtes hors ligne. Rafraîchissement limité.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.error,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: const Text(
+              'Connexion rétablie, les données vont se synchroniser.',
+            ),
+            backgroundColor: Theme.of(context).colorScheme.primary,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
     });
   }
 
   @override
   void dispose() {
+    _connectivitySubscription?.cancel();
     _animationController.dispose();
     super.dispose();
   }
@@ -117,9 +157,7 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
       return;
     }
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Erreur: ${response.error}"),
         duration: const Duration(seconds: 3),
@@ -149,9 +187,7 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
     }
 
     setState(() => isLoadingMonthly = false);
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text("Erreur: ${response.error}"),
         duration: const Duration(seconds: 3),
@@ -204,6 +240,30 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
   }
 
   Future<void> _refreshData() async {
+    final connectivityService = ref.read(connectivityServiceProvider);
+    final isOnline = await connectivityService.isOnline();
+    if (!mounted) return;
+
+    if (!isOnline) {
+      setState(() {
+        _isLoading = false;
+        isLoadingMonthly = false;
+        isLoadingTop = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Vous êtes hors ligne. Les données locales restent affichées.',
+          ),
+          backgroundColor: Theme.of(context).colorScheme.error,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+
+      await ref.read(saleProvider.notifier).loadDashboard();
+      return;
+    }
+
     if (mounted) setState(() => _isLoading = true);
     _animationController.reset();
 
@@ -306,6 +366,8 @@ class _ReportPageState extends ConsumerState<ReportPage> with TickerProviderStat
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      const ConnectionStatusBanner(),
+                      const SizedBox(height: 16),
                       ReportStatsSummary(
                         items: stats,
                         animationController: _animationController,

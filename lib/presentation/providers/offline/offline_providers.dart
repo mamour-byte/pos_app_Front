@@ -22,3 +22,9 @@ final connectivityServiceProvider = Provider<ConnectivityService>((ref) {
   final syncService = ref.watch(syncServiceProvider);
   return ConnectivityService(syncService: syncService);
 });
+
+// Provider pour le statut de la connectivité
+final connectivityStatusProvider = StreamProvider<ConnectionStatus>((ref) {
+  final connectivityService = ref.watch(connectivityServiceProvider);
+  return connectivityService.statusStream;
+});

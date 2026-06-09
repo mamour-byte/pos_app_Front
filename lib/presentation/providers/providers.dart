@@ -1,5 +1,8 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/product.dart';
+import '../../services/auth_storage.dart';
 import '../../services/http_service.dart';
 
 import '../../data/datasources/auth/auth_remote_datasource.dart';
@@ -27,6 +30,190 @@ import '../../domain/usecases/product_category/delete_category.dart';
 import '../../domain/usecases/product_category/get_categories.dart';
 import '../../domain/usecases/product_category/update_category.dart';
 import 'offline/offline_providers.dart';
+
+// ── Shared app providers (centralized to remove duplication) ───────────────
+
+class ThemeModeNotifier extends Notifier<ThemeMode> {
+  @override
+  ThemeMode build() => ThemeMode.system;
+
+  void toggleTheme() {
+    state = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+  }
+}
+
+final themeProvider = NotifierProvider<ThemeModeNotifier, ThemeMode>(
+  ThemeModeNotifier.new,
+);
+
+class CartNotifier extends Notifier<List<Product>> {
+  @override
+  List<Product> build() => [];
+
+  void addToCart(Product product) {
+    final existingIndex = state.indexWhere((p) => p.id == product.id);
+    if (existingIndex != -1) {
+      final updated = List<Product>.from(state);
+      updated[existingIndex] = updated[existingIndex].copyWithQuantity(
+        updated[existingIndex].quantity + 1,
+      );
+      state = updated;
+    } else {
+      state = [...state, product.copyWithQuantity(1)];
+    }
+  }
+
+  void removeFromCart(int index) {
+    final updated = List<Product>.from(state);
+    updated.removeAt(index);
+    state = updated;
+  }
+
+  double get totalPrice =>
+      state.fold(0.0, (sum, item) => sum + item.price * item.quantity);
+
+  void clearCart() {
+    state = [];
+  }
+
+  void increaseQuantity(int index) {
+    final updated = List<Product>.from(state);
+    updated[index] = updated[index].copyWithQuantity(
+      updated[index].quantity + 1,
+    );
+    state = updated;
+  }
+
+  void decreaseQuantity(int index) {
+    final updated = List<Product>.from(state);
+    if (updated[index].quantity > 1) {
+      updated[index] = updated[index].copyWithQuantity(
+        updated[index].quantity - 1,
+      );
+    } else {
+      updated.removeAt(index);
+    }
+    state = updated;
+  }
+}
+
+final cartProvider = NotifierProvider<CartNotifier, List<Product>>(
+  CartNotifier.new,
+);
+
+class SubscriptionState {
+  final bool isLoading;
+  final bool? isActive;
+  final bool inGracePeriod;
+  final DateTime? startDate;
+  final DateTime? endDate;
+  final int? daysLeft;
+  final int? amount;
+  final String? plan;
+  final bool hasNetworkError;
+
+  SubscriptionState({
+    this.isLoading = false,
+    this.isActive,
+    this.inGracePeriod = false,
+    this.startDate,
+    this.endDate,
+    this.daysLeft,
+    this.amount,
+    this.plan,
+    this.hasNetworkError = false,
+  });
+
+  SubscriptionState copyWith({
+    bool? isLoading,
+    bool? isActive,
+    bool? inGracePeriod,
+    DateTime? startDate,
+    DateTime? endDate,
+    int? daysLeft,
+    int? amount,
+    String? plan,
+    bool? hasNetworkError,
+  }) {
+    return SubscriptionState(
+      isLoading: isLoading ?? this.isLoading,
+      isActive: isActive ?? this.isActive,
+      inGracePeriod: inGracePeriod ?? this.inGracePeriod,
+      startDate: startDate ?? this.startDate,
+      endDate: endDate ?? this.endDate,
+      daysLeft: daysLeft ?? this.daysLeft,
+      amount: amount ?? this.amount,
+      plan: plan ?? this.plan,
+      hasNetworkError: hasNetworkError ?? this.hasNetworkError,
+    );
+  }
+}
+
+class SubscriptionNotifier extends Notifier<SubscriptionState> {
+  @override
+  SubscriptionState build() => SubscriptionState();
+
+  void setStatus(bool status) {
+    state = state.copyWith(isActive: status);
+  }
+
+  Future<void> fetchStatus() async {
+    state = state.copyWith(isLoading: true, hasNetworkError: false);
+
+    final token = await AuthStorage.getToken();
+    if (token == null || token.isEmpty) {
+      state = state.copyWith(isLoading: false, hasNetworkError: false);
+      return;
+    }
+
+    try {
+      final response = await HttpService().getWithCache(
+        '/subscription/status',
+        cacheDuration: const Duration(minutes: 10),
+      );
+
+      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+        final amountValue = data['amount'];
+        int? parsedAmount;
+        if (amountValue is int) {
+          parsedAmount = amountValue;
+        } else if (amountValue is String) {
+          parsedAmount = int.tryParse(amountValue);
+        }
+
+        state = state.copyWith(
+          isActive: data['isActive'] as bool?,
+          inGracePeriod: data['inGracePeriod'] as bool? ?? false,
+          daysLeft: data['daysLeft'] as int?,
+          startDate: data['startDate'] != null
+              ? DateTime.parse(data['startDate'] as String)
+              : null,
+          endDate: data['endDate'] != null
+              ? DateTime.parse(data['endDate'] as String)
+              : null,
+          plan: data['plan'] as String?,
+          amount: parsedAmount,
+          isLoading: false,
+          hasNetworkError: false,
+        );
+      } else {
+        state = state.copyWith(
+          isActive: false,
+          isLoading: false,
+          hasNetworkError: false,
+        );
+      }
+    } catch (_) {
+      state = state.copyWith(isLoading: false, hasNetworkError: true);
+    }
+  }
+}
+
+final subscriptionProvider =
+    NotifierProvider<SubscriptionNotifier, SubscriptionState>(
+      SubscriptionNotifier.new,
+    );
 
 // ── Infrastructure ────────────────────────────────────────────────────────────
 

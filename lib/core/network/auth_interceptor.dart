@@ -62,7 +62,9 @@ class AuthInterceptor extends Interceptor {
     print(
       '[DEBUG] AuthInterceptor.onError: path=${err.requestOptions.path}, statusCode=${err.response?.statusCode}',
     );
-    if (err.response?.statusCode != 401) {
+
+    // Si ce n'est pas un 401 OU si c'est une route publique (OTP/Login), on ne fait rien
+    if (err.response?.statusCode != 401 || _isPublicRoute(err.requestOptions.path)) {
       return handler.next(err);
     }
 

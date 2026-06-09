@@ -1,14 +1,12 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'secure_storage_service.dart';
 import 'device_service.dart';
 
 class PinService {
   static const _pinHashKey = 'auth.pinHash';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = SecureStorageService.storage;
 
   /// Hash le PIN avec SHA-256 + un sel fixe lié au deviceId
   static Future<String> hashPin(String pin, String deviceId) async {

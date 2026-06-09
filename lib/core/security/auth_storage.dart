@@ -1,13 +1,11 @@
 import 'dart:convert';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'secure_storage_service.dart';
 
 class AuthStorage {
   static const _refreshTokenKey = 'auth.refreshToken';
   static const _userKey = 'auth.user';
   static const _pinHashKey = 'auth.pinHash';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = SecureStorageService.storage;
 
   /// Sauvegarde la session complète
   static Future<void> saveSession({

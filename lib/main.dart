@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
 import 'package:pos_app/core/theme/theme.dart';
-import 'package:pos_app/provider/app_providers.dart';
 import 'package:pos_app/presentation/providers/offline/offline_providers.dart';
 import 'package:pos_app/presentation/providers/providers.dart';
 import 'package:pos_app/services/http_service.dart';
@@ -17,7 +16,6 @@ import 'package:pos_app/views/pages/SubscriptionPlan.dart';
 import 'package:pos_app/views/pages/homePage.dart';
 import 'package:pos_app/views/pages/reportPage.dart';
 import 'package:pos_app/core/database/app_database.dart';
-
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -47,10 +45,24 @@ class MyApp extends ConsumerStatefulWidget {
 }
 
 class _MyAppState extends ConsumerState<MyApp> {
+  final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   void initState() {
     super.initState();
-    _initializeOfflineServices();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _initializeOfflineServices();
+      _setupSessionCallback();
+    });
+  }
+
+  void _setupSessionCallback() {
+    widget.httpService.setSessionExpiredCallback(() {
+      _navigatorKey.currentState?.pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const LoginPage()),
+        (route) => false,
+      );
+    });
   }
 
   Future<void> _initializeOfflineServices() async {
@@ -59,7 +71,7 @@ class _MyAppState extends ConsumerState<MyApp> {
     final syncService = ref.read(syncServiceProvider);
 
     // Démarrer l'écoute de la connectivité
-    connectivityService.startListening();
+    await connectivityService.startListening();
 
     // Au démarrage : sync + refresh si connecté
     if (await connectivityService.isOnline()) {
@@ -76,16 +88,8 @@ class _MyAppState extends ConsumerState<MyApp> {
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeProvider);
 
-    // Brancher le callback session expirée → redirection login
-    widget.httpService.setSessionExpiredCallback(() {
-      final nav = Navigator.of(context, rootNavigator: true);
-      nav.pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-        (route) => false,
-      );
-    });
-
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       theme: AppTheme.fromMode(Brightness.light).themeData,
       darkTheme: AppTheme.fromMode(Brightness.dark).themeData,
       themeMode: themeMode,
@@ -116,9 +120,12 @@ class _MainAppState extends ConsumerState<MainApp> {
   void initState() {
     super.initState();
     currentIndex = widget.initialIndex;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(authProvider.notifier).loadUserFromStorage();
-      checkSubscription();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // On sérialise les appels pour éviter les accès concurrents au storage natif
+      await ref.read(authProvider.notifier).loadUserFromStorage();
+      if (mounted) {
+        checkSubscription();
+      }
     });
   }
 

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../provider/app_providers.dart';
+import '../../presentation/providers/providers.dart';
 import '../../services/subscription_services.dart';
 import 'PaymentWebViewPage.dart';
 
@@ -12,16 +12,27 @@ class SubscriptionPage extends ConsumerStatefulWidget {
   ConsumerState<SubscriptionPage> createState() => _SubscriptionPageState();
 }
 
-class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
+class _SubscriptionPageState extends ConsumerState<SubscriptionPage>
+    with SingleTickerProviderStateMixin {
   int selectedDuration = 1;
   final int pricePerMonth = 2000;
   final TextEditingController phoneController = TextEditingController();
   bool _isLoadingStatus = true;
   bool _showSubscriptionPlans = false;
+  late AnimationController _fadeController;
+  late Animation<double> _fadeAnimation;
 
   @override
   void initState() {
     super.initState();
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
+    _fadeAnimation = CurvedAnimation(
+      parent: _fadeController,
+      curve: Curves.easeOut,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadSubscriptionStatus();
     });
@@ -30,18 +41,16 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
   @override
   void dispose() {
     phoneController.dispose();
+    _fadeController.dispose();
     super.dispose();
   }
 
   Future<void> _loadSubscriptionStatus() async {
     if (!mounted) return;
-
     await ref.read(subscriptionProvider.notifier).fetchStatus();
-
     if (!mounted) return;
-    setState(() {
-      _isLoadingStatus = false;
-    });
+    setState(() => _isLoadingStatus = false);
+    _fadeController.forward();
   }
 
   int get totalPrice => selectedDuration * pricePerMonth;
@@ -64,321 +73,279 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
       planType: selectedPlanType,
       phoneNumber: phoneNumber,
     );
-
     if (!mounted) return;
-
     if (response.error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(response.error!),
-          duration: const Duration(seconds: 3),
-        ),
-      );
+      _showSnack(response.error!);
       return;
     }
-
     final redirectUrl = response.data as String?;
     if (redirectUrl == null || redirectUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Erreur: URL de redirection non recue'),
-          duration: Duration(seconds: 3),
-        ),
-      );
+      _showSnack('Erreur : URL de redirection non reçue');
       return;
     }
-
     Navigator.push(
       context,
-      MaterialPageRoute(
-        builder: (_) => PaymentWebViewPage(url: redirectUrl),
+      MaterialPageRoute(builder: (_) => PaymentWebViewPage(url: redirectUrl)),
+    );
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message, style: const TextStyle(fontSize: 13)),
+        behavior: SnackBarBehavior.floating,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        duration: const Duration(seconds: 3),
       ),
     );
   }
+
+  // ─── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Abonnement'),
-        centerTitle: true,
-        elevation: 0,
-      ),
+      backgroundColor: theme.scaffoldBackgroundColor,
+      appBar: _buildAppBar(theme),
       body: _isLoadingStatus
-          ? _buildLoadingState()
-          : () {
-              final state = ref.watch(subscriptionProvider);
-              return SingleChildScrollView(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 20,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (state.isActive ?? false) ...[
-                        _buildActiveSubscriptionCard(state, theme),
-                      ] else ...[
-                        _buildInactiveSubscriptionCard(theme),
-                      ],
-                    ],
-                  ),
-                ),
-              );
-            }(),
+          ? Center(
+        child: CircularProgressIndicator(
+          color: theme.colorScheme.primary,
+          strokeWidth: 1.5,
+        ),
+      )
+          : FadeTransition(
+        opacity: _fadeAnimation,
+        child: _buildBody(theme),
+      ),
     );
   }
 
-  Widget _buildLoadingState() {
-    return const Center(child: CircularProgressIndicator());
+  PreferredSizeWidget _buildAppBar(ThemeData theme) {
+    return AppBar(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      elevation: 0,
+      centerTitle: true,
+      title: Text(
+        'Abonnement',
+        style: theme.textTheme.titleMedium?.copyWith(
+          fontWeight: FontWeight.w600,
+          letterSpacing: 0.2,
+        ),
+      ),
+      leading: IconButton(
+        icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface, size: 20),
+        onPressed: () => Navigator.maybePop(context),
+      ),
+      bottom: PreferredSize(
+        preferredSize: const Size.fromHeight(1),
+        child: Divider(height: 1, thickness: 1, color: theme.dividerColor),
+      ),
+    );
   }
 
-  Widget _buildActiveSubscriptionCard(
-    SubscriptionState state,
-    ThemeData theme,
-  ) {
+  Widget _buildBody(ThemeData theme) {
+    final state = ref.watch(subscriptionProvider);
+    final isActive = state.isActive ?? false;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isActive) ...[
+            _buildStatusSection(state, theme),
+            const SizedBox(height: 36),
+            Divider(height: 1, thickness: 1, color: theme.dividerColor),
+            const SizedBox(height: 36),
+            if (state.inGracePeriod) ...[
+              _buildGraceWarning(theme),
+              const SizedBox(height: 28),
+            ],
+            _buildRenewButton(theme),
+          ] else ...[
+            _buildInactiveStatus(theme),
+            const SizedBox(height: 32),
+            _buildShowPlansButton(theme),
+            if (_showSubscriptionPlans) ...[
+              const SizedBox(height: 36),
+              Divider(height: 1, thickness: 1, color: theme.dividerColor),
+              const SizedBox(height: 36),
+              _buildSubscriptionPlans(theme),
+            ],
+          ],
+        ],
+      ),
+    );
+  }
+
+  // ─── Active subscription ───────────────────────────────────────────────────
+
+  Widget _buildStatusSection(SubscriptionState state, ThemeData theme) {
+    final days = state.daysLeft ?? 0;
+    final progress = (days / 30).clamp(0.0, 1.0);
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Card(
-          elevation: 0,
-          color: theme.colorScheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.primary,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.check_circle,
-                        color: theme.colorScheme.onPrimary,
-                        size: 28,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Abonnement Actif',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            '${state.daysLeft ?? 0} jours restants',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onPrimaryContainer,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 24),
-        Text(
-          'Details du plan',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          elevation: 0,
-          color: theme.colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.schedule,
-                      size: 20,
-                      color: theme.colorScheme.primary,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Jours restants',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurface.withValues(
-                            alpha: 0.6,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  '${state.daysLeft ?? 0} jours',
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: theme.colorScheme.primary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 20),
+        // Status pill
         Container(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: theme.colorScheme.secondary.withValues(alpha: 0.1),
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(
-              color: theme.colorScheme.secondary.withValues(alpha: 0.3),
-            ),
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Row(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.info_outline,
-                color: theme.colorScheme.secondary,
-                size: 20,
+              Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: theme.colorScheme.primary,
+                  shape: BoxShape.circle,
+                ),
               ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Votre abonnement expire dans ${state.daysLeft ?? 0} jours',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.secondary,
-                  ),
+              const SizedBox(width: 6),
+              Text(
+                'Actif',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.3,
                 ),
               ),
             ],
           ),
         ),
-        if (state.inGracePeriod) ...[
-          const SizedBox(height: 24),
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: theme.colorScheme.error.withOpacity(0.3),
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.warning_amber, color: theme.colorScheme.error),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    'Votre abonnement expire bientot',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.error,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+        const SizedBox(height: 20),
+
+        // Grand chiffre — élément signature
+        RichText(
+          text: TextSpan(
+            children: [
+              TextSpan(
+                text: '$days',
+                style: theme.textTheme.displayMedium?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  height: 1,
+                  letterSpacing: -2,
                 ),
-              ],
-            ),
+              ),
+              TextSpan(
+                text: '  jours',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.onSurface.withOpacity(0.5),
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+            ],
           ),
-        ],
-        const SizedBox(height: 32),
-        _buildRenewButton(theme),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'restants sur votre abonnement',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 24),
+
+        // Barre de progression fine
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: LinearProgressIndicator(
+            value: progress,
+            minHeight: 3,
+            backgroundColor: theme.dividerColor,
+            valueColor: AlwaysStoppedAnimation<Color>(theme.colorScheme.primary),
+          ),
+        ),
       ],
     );
   }
 
-  Widget _buildInactiveSubscriptionCard(ThemeData theme) {
+  Widget _buildGraceWarning(ThemeData theme) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.error.withOpacity(0.07),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: theme.colorScheme.error.withOpacity(0.15)),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.error_outline, color: theme.colorScheme.error, size: 16),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Votre abonnement expire bientôt. Renouvelez pour éviter toute interruption.',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+                height: 1.5,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRenewButton(ThemeData theme) {
+    return _PrimaryButton(
+      label: "Renouveler l'abonnement",
+      theme: theme,
+      onPressed: () => setState(() => _showSubscriptionPlans = true),
+    );
+  }
+
+  // ─── Inactive subscription ─────────────────────────────────────────────────
+
+  Widget _buildInactiveStatus(ThemeData theme) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Card(
-          elevation: 0,
-          color: theme.colorScheme.errorContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.error,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Icon(
-                        Icons.cancel,
-                        color: theme.colorScheme.onError,
-                        size: 28,
-                      ),
-                    ),
-                    const SizedBox(width: 16),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Pas d\'abonnement actif',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.bold,
-                              color: theme.colorScheme.onErrorContainer,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Activez votre abonnement pour acceder a toutes les fonctionnalites',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: theme.colorScheme.onErrorContainer,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.error.withOpacity(0.07),
+            borderRadius: BorderRadius.circular(20),
+          ),
+          child: Text(
+            'Inactif',
+            style: theme.textTheme.labelSmall?.copyWith(
+              color: theme.colorScheme.error,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 0.3,
             ),
           ),
         ),
-        const SizedBox(height: 28),
-        SizedBox(
-          width: double.infinity,
-          child: ElevatedButton.icon(
-            onPressed: () {
-              setState(() => _showSubscriptionPlans = true);
-            },
-            icon: const Icon(Icons.visibility),
-            label: const Text('Voir les plans'),
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-            ),
+        const SizedBox(height: 20),
+        Text(
+          'Aucun abonnement\nactif',
+          style: theme.textTheme.headlineMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+            height: 1.15,
+            letterSpacing: -0.5,
           ),
         ),
-        if (_showSubscriptionPlans) ...[
-          const SizedBox(height: 28),
-          _buildSubscriptionPlans(theme),
-        ],
+        const SizedBox(height: 12),
+        Text(
+          'Activez un plan pour accéder à toutes les fonctionnalités.',
+          style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+        ),
       ],
     );
   }
+
+  Widget _buildShowPlansButton(ThemeData theme) {
+    return _PrimaryButton(
+      label: 'Voir les plans disponibles',
+      theme: theme,
+      onPressed: () => setState(() => _showSubscriptionPlans = true),
+    );
+  }
+
+  // ─── Plans ─────────────────────────────────────────────────────────────────
 
   Widget _buildSubscriptionPlans(ThemeData theme) {
     return Column(
@@ -386,70 +353,120 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
       children: [
         Text(
           'Choisir un plan',
-          style: theme.textTheme.titleMedium?.copyWith(
-            fontWeight: FontWeight.w600,
-          ),
+          style: theme.textTheme.titleLarge,
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 6),
         Text(
-          'Duree de souscription :',
-          style: theme.textTheme.bodyMedium?.copyWith(
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            _durationButton(1, '1 Mois', '$pricePerMonth FCFA'),
-            const SizedBox(width: 8),
-            _durationButton(3, '3 Mois', '${pricePerMonth * 3} FCFA'),
-            const SizedBox(width: 8),
-            _durationButton(12, '1 An', '${pricePerMonth * 12} FCFA'),
-          ],
+          'Sélectionnez la durée qui vous convient.',
+          style: theme.textTheme.bodyMedium,
         ),
         const SizedBox(height: 24),
+
+        // Sélecteur de durée
+        Row(
+          children: [
+            _DurationPill(
+              label: '1 mois',
+              price: '$pricePerMonth F',
+              selected: selectedDuration == 1,
+              theme: theme,
+              onTap: () => setState(() => selectedDuration = 1),
+            ),
+            const SizedBox(width: 8),
+            _DurationPill(
+              label: '3 mois',
+              price: '${pricePerMonth * 3} F',
+              selected: selectedDuration == 3,
+              theme: theme,
+              onTap: () => setState(() => selectedDuration = 3),
+            ),
+            const SizedBox(width: 8),
+            _DurationPill(
+              label: '1 an',
+              price: '${pricePerMonth * 12} F',
+              selected: selectedDuration == 12,
+              theme: theme,
+              onTap: () => setState(() => selectedDuration = 12),
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
+
+        // Champ téléphone
+        Text(
+          'Numéro de téléphone',
+          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+        ),
+        const SizedBox(height: 8),
         TextField(
           controller: phoneController,
           keyboardType: TextInputType.phone,
+          style: theme.textTheme.bodyLarge,
           decoration: InputDecoration(
-            labelText: 'Numero de telephone',
-            prefixIcon: const Icon(Icons.phone),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+            hintText: '+221 7X XXX XX XX',
+            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.hintColor,
+            ),
+            prefixIcon: Icon(
+              Icons.phone_outlined,
+              color: theme.hintColor,
+              size: 18,
+            ),
+            filled: true,
+            fillColor: theme.cardColor,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: theme.dividerColor),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: theme.dividerColor),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(color: theme.colorScheme.primary, width: 1.5),
+            ),
+            contentPadding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
           ),
         ),
-        const SizedBox(height: 20),
-        Center(
-          child: Column(
+        const SizedBox(height: 28),
+
+        // Total + CTA
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: theme.cardColor,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: theme.dividerColor),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'Total : $totalPrice FCFA',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton.icon(
-                  onPressed: () {
-                    final phone = phoneController.text.trim();
-                    if (phone.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Veuillez entrer un numero'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                      return;
-                    }
-                    subscribe(planType, phone);
-                  },
-                  icon: const Icon(Icons.payment),
-                  label: const Text('Souscrire maintenant'),
-                  style: ElevatedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('Total', style: theme.textTheme.bodySmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    '$totalPrice FCFA',
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      letterSpacing: -0.3,
+                    ),
                   ),
-                ),
+                ],
+              ),
+              _PrimaryButton(
+                label: 'Payer',
+                theme: theme,
+                compact: true,
+                onPressed: () {
+                  final phone = phoneController.text.trim();
+                  if (phone.isEmpty) {
+                    _showSnack('Veuillez entrer un numéro de téléphone');
+                    return;
+                  }
+                  subscribe(planType, phone);
+                },
               ),
             ],
           ),
@@ -457,66 +474,107 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage> {
       ],
     );
   }
+}
 
-  Widget _buildRenewButton(ThemeData theme) {
+// ─── Reusable widgets ──────────────────────────────────────────────────────────
+
+class _PrimaryButton extends StatelessWidget {
+  final String label;
+  final VoidCallback onPressed;
+  final ThemeData theme;
+  final bool compact;
+
+  const _PrimaryButton({
+    required this.label,
+    required this.onPressed,
+    required this.theme,
+    this.compact = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return SizedBox(
-      width: double.infinity,
-      child: ElevatedButton.icon(
-        onPressed: () {
-          setState(() => _showSubscriptionPlans = true);
-        },
-        icon: const Icon(Icons.refresh),
-        label: const Text('Renouveler l\'abonnement'),
-        style: ElevatedButton.styleFrom(
-          padding: const EdgeInsets.symmetric(vertical: 14),
+      width: compact ? null : double.infinity,
+      child: TextButton(
+        onPressed: onPressed,
+        style: TextButton.styleFrom(
+          backgroundColor: theme.colorScheme.primary,
+          foregroundColor: theme.colorScheme.onPrimary,
+          padding: EdgeInsets.symmetric(
+            horizontal: compact ? 20 : 0,
+            vertical: compact ? 12 : 15,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+        child: Text(
+          label,
+          style: theme.textTheme.labelLarge?.copyWith(
+            letterSpacing: 0.2,
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _durationButton(int duration, String label, String price) {
-    final bool isSelected = selectedDuration == duration;
+class _DurationPill extends StatelessWidget {
+  final String label;
+  final String price;
+  final bool selected;
+  final ThemeData theme;
+  final VoidCallback onTap;
+
+  const _DurationPill({
+    required this.label,
+    required this.price,
+    required this.selected,
+    required this.theme,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Expanded(
       child: GestureDetector(
-        onTap: () {
-          setState(() => selectedDuration = duration);
-        },
-        child: Container(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
           padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
           decoration: BoxDecoration(
-            color: isSelected
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(context).colorScheme.surface,
+            color: selected
+                ? theme.colorScheme.primary
+                : theme.cardColor,
             border: Border.all(
-              color: isSelected
-                  ? Theme.of(context).colorScheme.primary
-                  : Theme.of(context).colorScheme.outline,
+              color: selected
+                  ? theme.colorScheme.primary
+                  : theme.dividerColor,
               width: 1.5,
             ),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 label,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: isSelected
-                      ? Theme.of(context).colorScheme.onPrimary
-                      : Theme.of(context).colorScheme.onSurface,
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: selected
+                      ? theme.colorScheme.onPrimary
+                      : theme.colorScheme.onSurface,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 3),
               Text(
                 price,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: isSelected
-                      ? Theme.of(context).colorScheme.onPrimary
-                      : Theme.of(
-                          context,
-                        ).colorScheme.onSurface.withOpacity(0.7),
-                  fontSize: 10,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: selected
+                      ? theme.colorScheme.onPrimary.withOpacity(0.7)
+                      : theme.colorScheme.onSurface.withOpacity(0.5),
+                  fontSize: 11,
                 ),
               ),
             ],

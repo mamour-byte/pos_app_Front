@@ -1,11 +1,9 @@
 import 'dart:math';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'secure_storage_service.dart';
 
 class DeviceService {
   static const _deviceIdKey = 'auth.deviceId';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = SecureStorageService.storage;
 
   /// Génère ou récupère l'UUID unique de l'appareil
   /// Généré une seule fois à la première ouverture de l'app

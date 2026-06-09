@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pos_app/models/product.dart';
-import 'package:pos_app/provider/app_providers.dart';
+import 'package:pos_app/presentation/providers/providers.dart';
 
 void main() {
   test('CartNotifier merges identical products and updates total', () {

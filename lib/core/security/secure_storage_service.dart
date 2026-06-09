@@ -11,9 +11,10 @@ class SecureStorageService {
   // Clés legacy à migrer
   static const _legacyTokenKey  = 'token';
 
-  static final _storage = FlutterSecureStorage(
-    aOptions: const AndroidOptions(encryptedSharedPreferences: true),
-    iOptions: const IOSOptions(
+  // Instance unique partagée pour tout le projet
+  static const storage = FlutterSecureStorage(
+    aOptions: AndroidOptions(encryptedSharedPreferences: true),
+    iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
   );
@@ -21,29 +22,28 @@ class SecureStorageService {
   // ── Access token ────────────────────────────────────────────────────────────
 
   static Future<String?> getAccessToken() async {
-    final token = await _storage.read(key: _accessTokenKey);
+    final token = await storage.read(key: _accessTokenKey);
     if (token != null && token.isNotEmpty) return token;
 
-    // Migration depuis l'ancienne clé SharedPreferences (gérée dans AuthStorage)
     return null;
   }
 
   static Future<void> setAccessToken(String token) =>
-      _storage.write(key: _accessTokenKey, value: token);
+      storage.write(key: _accessTokenKey, value: token);
 
   static Future<void> deleteAccessToken() =>
-      _storage.delete(key: _accessTokenKey);
+      storage.delete(key: _accessTokenKey);
 
   // ── Refresh token ───────────────────────────────────────────────────────────
 
   static Future<String?> getRefreshToken() =>
-      _storage.read(key: _refreshTokenKey);
+      storage.read(key: _refreshTokenKey);
 
   static Future<void> setRefreshToken(String token) =>
-      _storage.write(key: _refreshTokenKey, value: token);
+      storage.write(key: _refreshTokenKey, value: token);
 
   static Future<void> deleteRefreshToken() =>
-      _storage.delete(key: _refreshTokenKey);
+      storage.delete(key: _refreshTokenKey);
 
   // ── Session complète ────────────────────────────────────────────────────────
 
@@ -58,7 +58,7 @@ class SecureStorageService {
   static Future<void> clearTokens() async {
     await deleteAccessToken();
     await deleteRefreshToken();
-    await _storage.delete(key: _legacyTokenKey);
+    await storage.delete(key: _legacyTokenKey);
   }
 
   static Future<bool> hasValidSession() async {

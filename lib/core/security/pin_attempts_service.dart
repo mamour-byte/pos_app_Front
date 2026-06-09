@@ -1,13 +1,11 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'secure_storage_service.dart';
 
 class PinAttemptsService {
   static const _attemptsKey = 'auth.pinAttempts';
   static const _lockoutKey = 'auth.pinLockoutUntil';
   static const _maxAttempts = 5;
   static const _lockoutMs = 15 * 60 * 1000; // 15 minutes
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = SecureStorageService.storage;
 
   /// Enregistre une tentative échouée
   /// Retourne {locked: true} si le compte est bloqué

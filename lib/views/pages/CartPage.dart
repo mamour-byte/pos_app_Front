@@ -8,7 +8,6 @@ import '../../models/user.dart';
 import '../../domain/entities/sale.dart';
 import '../../presentation/providers/providers.dart';
 import '../../presentation/providers/offline/offline_providers.dart';
-import '../../provider/app_providers.dart';
 import '../../services/user_services.dart';
 import '../../data/repositories/settings_repository.dart';
 import 'widgets/cart/cart_sections.dart';
@@ -112,11 +111,10 @@ class _CartPageState extends ConsumerState<CartPage>
           .toList();
 
       final saleItems = products
-          .map((p) => SaleItem(
-                productId: p.id,
-                quantity: p.quantity,
-                price: p.price,
-              ))
+          .map(
+            (p) =>
+                SaleItem(productId: p.id, quantity: p.quantity, price: p.price),
+          )
           .toList();
 
       final connectivityService = ref.read(connectivityServiceProvider);
@@ -129,14 +127,18 @@ class _CartPageState extends ConsumerState<CartPage>
         return;
       }
 
-      final sale = await ref.read(saleProvider.notifier).createSale(
-        items: saleItems,
-        paymentMethod: paymentMethod,
-        branchId: currentUser.branchId,
-      );
+      final sale = await ref
+          .read(saleProvider.notifier)
+          .createSale(
+            items: saleItems,
+            paymentMethod: paymentMethod,
+            branchId: currentUser.branchId,
+          );
 
       if (sale == null) {
-        final error = ref.read(saleProvider).error ?? "Échec de l'enregistrement de la vente";
+        final error =
+            ref.read(saleProvider).error ??
+            "Échec de l'enregistrement de la vente";
         throw Exception(error);
       }
 

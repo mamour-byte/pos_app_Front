@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/security/auth_storage.dart' as core_auth_storage;
 import '../core/security/secure_storage_service.dart';
+import '../core/security/token_manager.dart';
 
 /// Stockage du JWT dans le trousseau securise (Keychain / Keystore).
 /// Migre automatiquement les anciens tokens encore en SharedPreferences.
@@ -7,12 +9,9 @@ class AuthStorage {
   AuthStorage._();
 
   static const _legacyPrefKey = 'token';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
 
   static Future<String?> getToken() async {
-    final token = await SecureStorageService.getAccessToken();
+    final token = await TokenManager.getAccessToken();
     if (token != null && token.isNotEmpty) return token;
 
     final prefs = await SharedPreferences.getInstance();
@@ -29,23 +28,21 @@ class AuthStorage {
   static Future<void> setToken(String token) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_legacyPrefKey);
-    await SecureStorageService.setAccessToken(token);
+    await TokenManager.updateAccessToken(token);
   }
 
   static Future<void> clearToken() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_legacyPrefKey);
-    await SecureStorageService.deleteAccessToken();
+    await TokenManager.clearAll();
   }
 
-  static Future<void> clearHttpCache({
-    String? userId,
-    String? token,
-  }) async {
+  static Future<void> clearHttpCache({String? userId, String? token}) async {
     final prefs = await SharedPreferences.getInstance();
     final prefixes = <String>[
       if (userId != null && userId.isNotEmpty) 'cache_user_${userId}_',
-      if (token != null && token.isNotEmpty) 'cache_token_${_stableHash(token)}_',
+      if (token != null && token.isNotEmpty)
+        'cache_token_${_stableHash(token)}_',
       'cache_guest_',
     ];
 
@@ -76,6 +73,7 @@ class AuthStorage {
     final token = await getToken();
 
     await clearToken();
+    await core_auth_storage.AuthStorage.clearSession();
     await clearHttpCache(userId: userId, token: token);
 
     await prefs.remove('UserId');

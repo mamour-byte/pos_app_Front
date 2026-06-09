@@ -1,84 +1,10 @@
-import 'package:flutter/material.dart';
-
 import '../models/api_response.dart';
-import 'auth_storage.dart';
 import 'http_service.dart';
 
-class SubscriptionProvider extends ChangeNotifier {
-  bool isLoading = false;
-  bool? isActive;
-  bool inGracePeriod = false;
-  DateTime? startDate;
-  DateTime? endDate;
-  int? daysLeft;
-  int? amount;
-  String? plan;
-
-  int? durationInMonths;
-  double? totalPrice;
-
-  void setStatus(bool status) {
-    isActive = status;
-    notifyListeners();
-  }
-
-  Future<void> fetchStatus() async {
-    isLoading = true;
-    notifyListeners();
-
-    final token = await AuthStorage.getToken();
-
-    try {
-      if (token == null || token.isEmpty) {
-        isActive = false;
-        isLoading = false;
-        notifyListeners();
-        return;
-      }
-
-      final response = await HttpService().getWithCache(
-        '/subscription/status',
-        cacheDuration: const Duration(minutes: 10),
-      );
-
-      if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
-        final data = response.data as Map<String, dynamic>;
-
-        isActive = data['isActive'] as bool?;
-        inGracePeriod = data['inGracePeriod'] as bool? ?? false;
-        daysLeft = data['daysLeft'] as int?;
-        startDate = data['startDate'] != null
-            ? DateTime.parse(data['startDate'] as String)
-            : null;
-        endDate = data['endDate'] != null
-            ? DateTime.parse(data['endDate'] as String)
-            : null;
-        plan = data['plan'] as String?;
-
-        final amountValue = data['amount'];
-        if (amountValue is int) {
-          amount = amountValue;
-        } else if (amountValue is String) {
-          amount = int.tryParse(amountValue);
-        } else {
-          amount = null;
-        }
-      } else {
-        isActive = false;
-      }
-    } catch (_) {
-      isActive = false;
-    }
-
-    isLoading = false;
-    notifyListeners();
-  }
-}
-
+/// Souscrit à un plan d'abonnement
 Future<APIResponse> subscribeToPlan({
   required String planType,
   required String phoneNumber,
-  String paymentMethod = 'wave',
 }) async {
   final apiResponse = APIResponse();
 
@@ -86,33 +12,45 @@ Future<APIResponse> subscribeToPlan({
     final response = await HttpService().post(
       '/subscription/subscribe',
       data: {
-        'planType': planType,
-        'paymentMethod': paymentMethod,
-        'phoneNumber': phoneNumber,
+        'plan': planType,
+        'phone_number': phoneNumber,
       },
     );
 
-    if (response.statusCode == 200) {
+    if (response.statusCode == 200 || response.statusCode == 201) {
       final data = response.data;
-      if (data is Map<String, dynamic>) {
-        final redirectUrl = data['paymentResult']?['wave_launch_url'];
-        if (redirectUrl is String && redirectUrl.isNotEmpty) {
-          apiResponse.data = redirectUrl;
-        } else {
-          apiResponse.error = 'Erreur: URL de redirection non reçue';
-        }
+      if (data is Map<String, dynamic> && data['url'] != null) {
+        apiResponse.data = data['url'] as String;
       } else {
-        apiResponse.error = 'Réponse inattendue du serveur';
+        apiResponse.error = "URL de redirection manquante dans la réponse.";
       }
     } else {
       apiResponse.error = HttpService.extractErrorMessage(
         response.data,
-        fallback: 'Erreur de souscription',
+        fallback: 'Erreur lors de la souscription (${response.statusCode})',
       );
     }
   } on HttpServiceException catch (error) {
     apiResponse.error = error.message;
+  } catch (e) {
+    apiResponse.error = "Une erreur inattendue est survenue : $e";
   }
 
+  return apiResponse;
+}
+
+/// Récupère le résumé des abonnements (optionnel, si besoin ailleurs)
+Future<APIResponse> getSubscriptionDetails() async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().get('/subscription/status');
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(response.data);
+    }
+  } catch (e) {
+    apiResponse.error = e.toString();
+  }
   return apiResponse;
 }

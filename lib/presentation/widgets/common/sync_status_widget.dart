@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/connectivity_service.dart';
 import '../../../core/sync/sync_service.dart';
+import '../../providers/offline/offline_providers.dart';
 import '../../providers/providers.dart';
 
 /// Badge compact à placer dans une AppBar ou un header.
@@ -96,7 +98,11 @@ class OfflineBanner extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       child: Row(
         children: [
-          Icon(Icons.wifi_off_outlined, size: 16, color: colors.onErrorContainer),
+          Icon(
+            Icons.wifi_off_outlined,
+            size: 16,
+            color: colors.onErrorContainer,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -118,6 +124,51 @@ class OfflineBanner extends ConsumerWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+/// Bannière de statut de connexion simple
+class ConnectionStatusBanner extends ConsumerWidget {
+  const ConnectionStatusBanner({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final connectivityStatus = ref.watch(connectivityStatusProvider);
+
+    return connectivityStatus.when(
+      data: (status) {
+        if (status == ConnectionStatus.online) {
+          return const SizedBox.shrink();
+        }
+
+        return Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+          color: Theme.of(context).colorScheme.errorContainer,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.wifi_off_rounded,
+                size: 16,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Vous êtes hors ligne',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w500,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+      loading: () => const SizedBox.shrink(),
+      error: (_, __) => const SizedBox.shrink(),
     );
   }
 }

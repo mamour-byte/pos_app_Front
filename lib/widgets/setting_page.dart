@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../provider/app_providers.dart';
 import 'package:easy_localization/easy_localization.dart';
+import '../presentation/providers/providers.dart';
 import '../views/pages/SubscriptionPlan.dart';
 
 class SettingsDrawer extends ConsumerWidget {
@@ -67,7 +67,8 @@ class SettingsDrawer extends ConsumerWidget {
                 contentPadding: EdgeInsets.zero,
                 title: const Text("Mode sombre"),
                 value: isDarkMode,
-                onChanged: (_) => ref.read(themeProvider.notifier).toggleTheme(),
+                onChanged: (_) =>
+                    ref.read(themeProvider.notifier).toggleTheme(),
                 secondary: const Icon(Icons.dark_mode),
               ),
               const SizedBox(height: 24),

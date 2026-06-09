@@ -7,7 +7,6 @@ import '../../core/database/app_database.dart' as drift;
 import '../../domain/entities/product.dart' as entity;
 import '../../presentation/providers/providers.dart';
 import '../../presentation/providers/offline/offline_providers.dart';
-import '../../provider/app_providers.dart';
 import 'crud/add_product.dart';
 import '../../domain/entities/product_category.dart';
 
@@ -47,23 +46,25 @@ class _ProductPageState extends ConsumerState<ProductPage> {
     final currentUser = ref.read(authProvider).user;
     final branchId = currentUser?.branchId;
 
-    final productsWithStock = await Future.wait(products.map((p) async {
-      final stockValue = branchId != null
-          ? await db.getStock(p.id, branchId)
-          : 0;
-      
-      return entity.Product(
-        id: p.id,
-        name: p.name,
-        price: p.price,
-        stock: stockValue,
-        companyId: '', // Information manquante en local
-        trackStock: p.trackStock,
-        categoryId: p.categoryId,
-        categoryName: p.categoryName,
-        isArchived: !p.isActive,
-      );
-    }));
+    final productsWithStock = await Future.wait(
+      products.map((p) async {
+        final stockValue = branchId != null
+            ? await db.getStock(p.id, branchId)
+            : 0;
+
+        return entity.Product(
+          id: p.id,
+          name: p.name,
+          price: p.price,
+          stock: stockValue,
+          companyId: '', // Information manquante en local
+          trackStock: p.trackStock,
+          categoryId: p.categoryId,
+          categoryName: p.categoryName,
+          isArchived: !p.isActive,
+        );
+      }),
+    );
 
     setState(() {
       _filteredProducts = productsWithStock;

@@ -2,18 +2,43 @@ import 'dart:async';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import '../sync/sync_service.dart';
 
+enum ConnectionStatus { online, offline }
+
 class ConnectivityService {
   final SyncService syncService;
   StreamSubscription? _subscription;
+  final StreamController<ConnectionStatus> _statusController =
+      StreamController<ConnectionStatus>.broadcast();
 
   ConnectivityService({required this.syncService});
 
-  void startListening() {
-    _subscription =
-        Connectivity().onConnectivityChanged.listen((results) async {
+  Stream<ConnectionStatus> get statusStream => _statusController.stream;
+
+  ConnectionStatus _lastStatus = ConnectionStatus.online;
+
+  Future<void> startListening() async {
+    _subscription = Connectivity().onConnectivityChanged.listen((
+      results,
+    ) async {
       final isOnline = results.any((r) => r != ConnectivityResult.none);
-      if (isOnline) await _onBackOnline();
+      final nextStatus = isOnline
+          ? ConnectionStatus.online
+          : ConnectionStatus.offline;
+
+      if (nextStatus != _lastStatus) {
+        _lastStatus = nextStatus;
+        _statusController.add(nextStatus);
+      }
+
+      if (isOnline) {
+        await _onBackOnline();
+      }
     });
+
+    final currentlyOnline = await isOnline();
+    _lastStatus = currentlyOnline
+        ? ConnectionStatus.online
+        : ConnectionStatus.offline;
   }
 
   void stopListening() => _subscription?.cancel();
@@ -21,6 +46,11 @@ class ConnectivityService {
   Future<bool> isOnline() async {
     final results = await Connectivity().checkConnectivity();
     return results.any((r) => r != ConnectivityResult.none);
+  }
+
+  void dispose() {
+    _subscription?.cancel();
+    _statusController.close();
   }
 
   Future<void> _onBackOnline() async {
