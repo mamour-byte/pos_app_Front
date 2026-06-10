@@ -12,7 +12,14 @@ import '../../widgets/custom_input.dart';
 import '../../services/http_service.dart';
 
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  final bool isResetPin;
+  final String? phoneNumber;
+
+  const LoginPage({
+    super.key,
+    this.isResetPin = false,
+    this.phoneNumber,
+  });
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -28,7 +35,9 @@ class _LoginPageState extends ConsumerState<LoginPage>
   final _phoneController = TextEditingController();
   final _otpController = TextEditingController();
   final _pinController = TextEditingController();
+  final _confirmPinController = TextEditingController();
   bool _pinVisible = false;
+  bool _confirmPinVisible = false;
 
   int _phoneStep = 1;
   final String _countryCode = '+221';
@@ -42,6 +51,24 @@ class _LoginPageState extends ConsumerState<LoginPage>
   @override
   void initState() {
     super.initState();
+
+    if (widget.phoneNumber != null && widget.phoneNumber!.isNotEmpty) {
+      // Nettoyer le numéro (enlever l'indicatif s'il est présent)
+      String phone = widget.phoneNumber!;
+      if (phone.startsWith(_countryCode)) {
+        phone = phone.substring(_countryCode.length);
+      }
+      _phoneController.text = phone;
+      
+      // Si on vient pour reset le PIN, on peut passer directement à l'étape OTP
+      if (widget.isResetPin) {
+        _phoneStep = 1; // On reste à 1 mais on lance la requête
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _onPhoneLoginPressed();
+        });
+      }
+    }
+
     _fadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -60,6 +87,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
     _phoneController.dispose();
     _otpController.dispose();
     _pinController.dispose();
+    _confirmPinController.dispose();
     super.dispose();
   }
 
@@ -110,10 +138,47 @@ class _LoginPageState extends ConsumerState<LoginPage>
       } else if (_phoneStep == 2) {
         await _verifyOtp(phoneNumber);
       } else if (_phoneStep == 3) {
-        await _loginWithPin(phoneNumber);
+        if (widget.isResetPin) {
+          await _handleResetPin(phoneNumber);
+        } else {
+          await _loginWithPin(phoneNumber);
+        }
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _handleResetPin(String phoneNumber) async {
+    if (_otpToken == null) {
+      _showSnackBar('Erreur: Token OTP manquant', isError: true);
+      return;
+    }
+
+    if (_pinController.text != _confirmPinController.text) {
+      _showSnackBar('Les codes PIN ne correspondent pas', isError: true);
+      return;
+    }
+
+    try {
+      final authService = AuthService(dio: HttpService().dio);
+      final result = await authService.resetPin(
+        phoneNumber: phoneNumber,
+        newPin: _pinController.text.trim(),
+        otpToken: _otpToken!,
+      );
+
+      if (!mounted) return;
+
+      if (result.success) {
+        _showSnackBar('Votre code PIN a été réinitialisé avec succès.', isError: false);
+        // Après reset, le service connecte l'utilisateur automatiquement (voir AuthService.resetPin)
+        navigateToMainApp(context);
+      } else {
+        _showSnackBar(result.error ?? 'Erreur lors de la réinitialisation.', isError: true);
+      }
+    } catch (e) {
+      if (mounted) _showSnackBar('Une erreur est survenue.', isError: true);
     }
   }
 
@@ -121,7 +186,10 @@ class _LoginPageState extends ConsumerState<LoginPage>
     try {
       final response = await HttpService().post(
         '/auth/phone/otp/request',
-        data: {'phoneNumber': phoneNumber, 'purpose': 'login'},
+        data: {
+          'phoneNumber': phoneNumber,
+          'purpose': widget.isResetPin ? 'reset_pin' : 'login',
+        },
       );
 
       if (!mounted) return;
@@ -152,7 +220,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         '/auth/phone/otp/verify',
         data: {
           'phoneNumber': phoneNumber,
-          'purpose': 'login',
+          'purpose': widget.isResetPin ? 'reset_pin' : 'login',
           'code': _otpController.text.trim(),
         },
       );
@@ -288,7 +356,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         ),
         const SizedBox(height: 6),
         Text(
-          'Connectez-vous pour continuer',
+          widget.isResetPin ? 'Réinitialisez votre code PIN' : 'Connectez-vous pour continuer',
           style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurface.withOpacity(0.55),
           ),
@@ -553,7 +621,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Entrez votre code PIN',
+          widget.isResetPin ? 'Définissez votre nouveau PIN' : 'Entrez votre code PIN',
           style: theme.textTheme.titleSmall?.copyWith(
             color: theme.colorScheme.onSurface.withOpacity(0.65),
           ),
@@ -561,7 +629,7 @@ class _LoginPageState extends ConsumerState<LoginPage>
         const SizedBox(height: 12),
         CustomInput(
           controller: _pinController,
-          label: 'Code PIN (6 chiffres)',
+          label: widget.isResetPin ? 'Nouveau PIN (6 chiffres)' : 'Code PIN (6 chiffres)',
           hintText: '• • • • • •',
           icon: Icons.lock_outline_rounded,
           obscureText: !_pinVisible,
@@ -586,6 +654,37 @@ class _LoginPageState extends ConsumerState<LoginPage>
             return null;
           },
         ),
+        if (widget.isResetPin) ...[
+          const SizedBox(height: 16),
+          CustomInput(
+            controller: _confirmPinController,
+            label: 'Confirmez le nouveau PIN',
+            hintText: '• • • • • •',
+            icon: Icons.lock_reset_outlined,
+            obscureText: !_confirmPinVisible,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            suffixIcon: IconButton(
+              icon: Icon(
+                _confirmPinVisible
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 20,
+                color: theme.colorScheme.onSurface.withOpacity(0.4),
+              ),
+              onPressed: () => setState(() => _confirmPinVisible = !_confirmPinVisible),
+            ),
+            validator: (v) {
+              if (v == null || v.isEmpty) return 'Champ requis';
+              if (v.length != 6) return '6 chiffres requis';
+              if (v != _pinController.text) return 'Les PIN ne correspondent pas';
+              return null;
+            },
+          ),
+        ],
       ],
     );
   }

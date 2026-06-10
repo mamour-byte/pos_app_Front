@@ -264,14 +264,19 @@ class AuthService {
     required String otpToken,
   }) async {
     try {
-      // 1. Réinitialiser le PIN côté serveur
+      // 1. Nettoyer localement AVANT pour éviter que l'intercepteur ne tente un refresh
+      // si une requête réseau part en parallèle ou si le resetPin lui-même échoue.
+      await clearAccessToken();
+      await AuthStorage.clearSession();
+
+      // 2. Réinitialiser le PIN côté serveur
       await dio.post('/auth/phone/pin/reset', data: {
         'phoneNumber': phoneNumber,
         'pin': newPin,
         'otpToken': otpToken,
       });
 
-      // 2. Reconnecter avec le nouveau PIN pour obtenir de nouveaux tokens
+      // 3. Reconnecter avec le nouveau PIN pour obtenir de nouveaux tokens
       final deviceId = await DeviceService.getOrCreateDeviceId();
       final response = await dio.post('/auth/phone/login/new-device', data: {
         'phoneNumber': phoneNumber,
@@ -285,7 +290,7 @@ class AuthService {
       final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
       final user = (data['user'] ?? data) as Map<String, dynamic>;
 
-      // 3. Mettre à jour le hash PIN local
+      // 4. Mettre à jour le hash PIN local et sauvegarder la nouvelle session
       final pinHash = await PinService.hashPin(newPin, deviceId);
       await AuthStorage.saveSession(
         refreshToken: refreshToken,

@@ -483,10 +483,15 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
                 ElevatedButton.icon(
                   onPressed: () => Navigator.pushReplacement(
                     context,
-                    MaterialPageRoute(builder: (_) => const LoginPage()),
+                    MaterialPageRoute(
+                      builder: (_) => LoginPage(
+                        isResetPin: true,
+                        phoneNumber: widget.phoneNumber,
+                      ),
+                    ),
                   ),
                   icon: const Icon(Icons.refresh),
-                  label: const Text('PIN oublié ?'),
+                  label: const Text('Réinitialiser le PIN'),
                 ),
               ],
             ),
@@ -523,7 +528,12 @@ class _PinLoginPageState extends ConsumerState<PinLoginPage>
               TextButton(
                 onPressed: () => Navigator.pushReplacement(
                   context,
-                  MaterialPageRoute(builder: (_) => const LoginPage()),
+                  MaterialPageRoute(
+                    builder: (_) => LoginPage(
+                      isResetPin: true,
+                      phoneNumber: widget.phoneNumber,
+                    ),
+                  ),
                 ),
                 child: Text(
                   'PIN oublié ?',

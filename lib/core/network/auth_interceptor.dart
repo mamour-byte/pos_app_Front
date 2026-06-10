@@ -114,7 +114,8 @@ class AuthInterceptor extends Interceptor {
   bool _isPublicRoute(String path) =>
       path.contains('/auth/phone') ||
       path.contains('/auth/refresh') ||
-      path.contains('/auth/logout');
+      path.contains('/auth/logout') ||
+      path.contains('/auth/login');
 
   Future<String?> _doRefresh() async {
     final session = await AuthStorage.getStoredSession();

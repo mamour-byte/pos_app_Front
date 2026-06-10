@@ -34,12 +34,12 @@ class _HomePageState extends ConsumerState<HomePage>
   // ── UI state ──────────────────────────────
   bool _showRevenue = true;
   bool _isLoading = true;
-  LoadError? _loadError;       // FIX : erreur typée, plus de message générique
-  int _retryCount = 0;         // FIX : limite les retries
+  LoadError? _loadError;
+  int _retryCount = 0;
 
   // ── Data ──────────────────────────────────
   User? _currentUser;
-  double? _todayRevenue;       // FIX : un seul champ nullable (supprimé todayRevenue doublon)
+  double? _todayRevenue;
   int todaySalesCount = 0;
   double monthlyRevenue = 0.0;
   int monthlySalesCount = 0;
@@ -48,7 +48,6 @@ class _HomePageState extends ConsumerState<HomePage>
   int totalProducts = 0;
 
   // ── Pagination ────────────────────────────
-  // FIX : plus de _visibleCount dans Column — géré par SliverList dans HomeHistorySection
   static const int _pageSize = 12;
   int _visibleCount = _pageSize;
 
@@ -111,7 +110,6 @@ class _HomePageState extends ConsumerState<HomePage>
 
     if (mounted && _currentUser != null) {
       _animationController.forward();
-      // Charger les stats via Riverpod
       ref.read(saleProvider.notifier).loadDashboard();
       ref.read(productProvider.notifier).loadProducts();
       _loadSales();
@@ -126,7 +124,6 @@ class _HomePageState extends ConsumerState<HomePage>
 
       if (summaryResponse.error != null) {
         debugPrint("❌ Erreur getDashboardSummary: ${summaryResponse.error}");
-        // FIX : détection du type d'erreur
         final err = summaryResponse.error.toString().toLowerCase();
         setState(() {
           _isLoading = false;
@@ -149,7 +146,7 @@ class _HomePageState extends ConsumerState<HomePage>
       if (!mounted) return;
       setState(() {
         _currentUser      = summary.user;
-        _todayRevenue     = summary.today.total;   
+        _todayRevenue     = summary.today.total;
         todaySalesCount   = summary.today.count;
         monthlyRevenue    = summary.monthly.total;
         monthlySalesCount = summary.monthly.count;
@@ -185,7 +182,6 @@ class _HomePageState extends ConsumerState<HomePage>
   void _navigateToLogin() => navigateToLogin(context);
 
   Future<void> _refreshData() async {
-    // FIX : reset du visibleCount au refresh
     setState(() => _visibleCount = _pageSize);
     await _animationController.reverse();
     _retryCount = 0;
@@ -193,7 +189,6 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   Future<void> _retryLoad() async {
-    // FIX : limite à 3 retries, propose support au-delà
     if (_retryCount >= 3) {
       _showMaxRetriesDialog();
       return;
@@ -207,6 +202,7 @@ class _HomePageState extends ConsumerState<HomePage>
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text("Problème persistant".tr()),
         content: Text(
           "Le serveur ne répond pas. Vérifiez votre connexion ou contactez le support.".tr(),
@@ -233,7 +229,6 @@ class _HomePageState extends ConsumerState<HomePage>
   // Helpers
   // ─────────────────────────────────────────────
 
-  // FIX : formatCFA extrait + devise configurable si besoin futur
   String _formatAmount(double? amount) {
     if (amount == null) return '—';
     return '${NumberFormat.decimalPattern().format(amount.round())} CFA';
@@ -267,7 +262,6 @@ class _HomePageState extends ConsumerState<HomePage>
       return const Scaffold(body: Center(child: CustomLoader()));
     }
 
-    // FIX : état d'erreur avec message contextuel
     if (_currentUser == null) {
       return _buildErrorState();
     }
@@ -282,23 +276,34 @@ class _HomePageState extends ConsumerState<HomePage>
     return Scaffold(
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
+          padding: const EdgeInsets.symmetric(horizontal: 40),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                _loadError == LoadError.network
-                    ? Icons.wifi_off_outlined
-                    : _loadError == LoadError.session
-                    ? Icons.lock_outline
-                    : Icons.error_outline,
-                size: 64,
-                color: colors.error,
+              // Icône dans un container arrondi
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: colors.errorContainer,
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(
+                  _loadError == LoadError.network
+                      ? Icons.wifi_off_outlined
+                      : _loadError == LoadError.session
+                      ? Icons.lock_outline
+                      : Icons.error_outline,
+                  size: 48,
+                  color: colors.error,
+                ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 24),
               Text(
                 _errorTitle,
-                style: text.headlineSmall?.copyWith(color: colors.error),
+                style: text.titleLarge?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w700,
+                ),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 8),
@@ -307,15 +312,20 @@ class _HomePageState extends ConsumerState<HomePage>
                 style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 32),
               FilledButton.icon(
                 onPressed: _retryLoad,
-                icon: const Icon(Icons.refresh),
-                // FIX : affiche le numéro de tentative
+                icon: const Icon(Icons.refresh_rounded),
                 label: Text(
                   _retryCount > 0
                       ? "Réessayer ($_retryCount/3)".tr()
                       : "Réessayer".tr(),
+                ),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
                 ),
               ),
             ],
@@ -327,8 +337,6 @@ class _HomePageState extends ConsumerState<HomePage>
 
   Widget _buildContent() {
     final colors = Theme.of(context).colorScheme;
-
-    // FIX : stats construites une seule fois, pas à chaque rebuild
     final stats = _buildStats();
 
     return Scaffold(
@@ -363,7 +371,8 @@ class _HomePageState extends ConsumerState<HomePage>
                         constraints: BoxConstraints(maxWidth: maxContentWidth),
                         child: Column(
                           children: [
-                            // Revenue card — passe _todayRevenue nullable
+                            const SizedBox(height: 4),
+
                             HomeRevenueCard(
                               fadeAnimation: _fadeAnimation,
                               slideAnimation: _slideAnimation,
@@ -375,7 +384,6 @@ class _HomePageState extends ConsumerState<HomePage>
                             ),
                             const SizedBox(height: 22),
 
-                            // Stats section
                             HomeStatsSection(
                               fadeAnimation: _fadeAnimation,
                               slideAnimation: _slideAnimation,
@@ -383,7 +391,6 @@ class _HomePageState extends ConsumerState<HomePage>
                             ),
                             const SizedBox(height: 22),
 
-                            // Historique des ventes
                             HomeHistorySection(
                               fadeAnimation: _fadeAnimation,
                               slideAnimation: _slideAnimation,
@@ -419,7 +426,7 @@ class _HomePageState extends ConsumerState<HomePage>
     final productState = ref.watch(productProvider);
     return [
       HomeStatItem(
-        title: "Ventes/J".tr(),
+        title: "Ventes du jour".tr(),
         value: (saleState.todayTotal?.totalCount ?? todaySalesCount).toString(),
         icon: Icons.sell_outlined,
       ),
@@ -431,9 +438,9 @@ class _HomePageState extends ConsumerState<HomePage>
         icon: Icons.inventory_2_outlined,
       ),
       HomeStatItem(
-        title: "Ventes/m".tr(),
+        title: "Ventes/mois".tr(),
         value: monthlySalesCount.toString(),
-        icon: Icons.shopping_cart,
+        icon: Icons.shopping_cart_outlined,
       ),
     ];
   }
@@ -461,16 +468,10 @@ class _HomePageState extends ConsumerState<HomePage>
           alignment: Alignment.centerRight,
           child: SafeArea(
             child: ConstrainedBox(
-              // FIX : largeur contrainte — plus de 70% brut
-              // Min 260px, Max 360px, sinon 80% de l'écran
-              constraints: BoxConstraints(
-                minWidth: 260,
-                maxWidth: 360,
-              ),
+              constraints: const BoxConstraints(minWidth: 260, maxWidth: 360),
               child: FractionallySizedBox(
                 widthFactor: 0.82,
                 child: GestureDetector(
-                  // FIX : swipe-to-close natif
                   onHorizontalDragEnd: (details) {
                     if (details.primaryVelocity != null &&
                         details.primaryVelocity! > 200) {

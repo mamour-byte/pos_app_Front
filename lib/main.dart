@@ -6,8 +6,6 @@ import 'package:pos_app/core/theme/theme.dart';
 import 'package:pos_app/presentation/providers/offline/offline_providers.dart';
 import 'package:pos_app/presentation/providers/providers.dart';
 import 'package:pos_app/services/http_service.dart';
-import 'package:pos_app/core/security/auth_service.dart';
-import 'package:pos_app/core/security/auth_storage.dart';
 import 'package:pos_app/views/auth/login.dart';
 import 'package:pos_app/views/auth/splash_page.dart';
 import 'package:pos_app/views/pages/CartPage.dart';
@@ -217,11 +215,24 @@ class _MainAppState extends ConsumerState<MainApp> {
                 ),
                 const SizedBox(height: 16),
                 ElevatedButton(
-                  onPressed: () => Navigator.pushReplacement(
-                    context,
-                    MaterialPageRoute(builder: (_) => const SubscriptionPage()),
-                  ),
+                  onPressed: () {
+                    // On réinitialise le flag pour permettre une nouvelle vérification après retour
+                    _hasCheckedSubscription = false;
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const SubscriptionPage()),
+                    );
+                  },
                   child: const Text("Renouveler l'abonnement"),
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    _hasCheckedSubscription = false;
+                    setState(() => isCheckingSubscription = true);
+                    checkSubscription();
+                  },
+                  child: const Text("Vérifier à nouveau"),
                 ),
               ],
             ),

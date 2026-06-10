@@ -163,17 +163,29 @@ class _SubscriptionPageState extends ConsumerState<SubscriptionPage>
               _buildGraceWarning(theme),
               const SizedBox(height: 28),
             ],
-            _buildRenewButton(theme),
+            if (!_showSubscriptionPlans) _buildRenewButton(theme),
           ] else ...[
             _buildInactiveStatus(theme),
             const SizedBox(height: 32),
-            _buildShowPlansButton(theme),
-            if (_showSubscriptionPlans) ...[
-              const SizedBox(height: 36),
-              Divider(height: 1, thickness: 1, color: theme.dividerColor),
-              const SizedBox(height: 36),
-              _buildSubscriptionPlans(theme),
-            ],
+            if (!_showSubscriptionPlans) _buildShowPlansButton(theme),
+          ],
+          
+          // Affichage des plans (commun aux deux états si activé)
+          if (_showSubscriptionPlans) ...[
+            const SizedBox(height: 36),
+            if (!isActive) Divider(height: 1, thickness: 1, color: theme.dividerColor),
+            const SizedBox(height: 36),
+            _buildSubscriptionPlans(theme),
+            const SizedBox(height: 20),
+            Center(
+              child: TextButton(
+                onPressed: () => setState(() => _showSubscriptionPlans = false),
+                child: Text(
+                  "Annuler",
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              ),
+            ),
           ],
         ],
       ),

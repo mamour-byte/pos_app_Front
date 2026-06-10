@@ -12,9 +12,9 @@ class CustomLoader extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Lottie.asset(
-            'assets/lottie/cart_loader.json',
-            width: 150,
-            height: 150,
+            'assets/lottie/cart.json',
+            width: 200,
+            height: 200,
             fit: BoxFit.contain,
           ),
           SizedBox(height: 20),

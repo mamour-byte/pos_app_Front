@@ -25,6 +25,7 @@ import 'product_category/product_category_notifier.dart';
 import 'product_category/product_category_state.dart';
 import 'sale/sale_notifier.dart';
 import 'sale/sale_state.dart';
+import '../../core/security/token_manager.dart';
 import '../../domain/usecases/product_category/create_category.dart';
 import '../../domain/usecases/product_category/delete_category.dart';
 import '../../domain/usecases/product_category/get_categories.dart';
@@ -160,16 +161,17 @@ class SubscriptionNotifier extends Notifier<SubscriptionState> {
   Future<void> fetchStatus() async {
     state = state.copyWith(isLoading: true, hasNetworkError: false);
 
-    final token = await AuthStorage.getToken();
+    // On utilise TokenManager qui est la source de vérité pour le JWT
+    final token = await TokenManager.getAccessToken();
     if (token == null || token.isEmpty) {
-      state = state.copyWith(isLoading: false, hasNetworkError: false);
+      print('[DEBUG] SubscriptionNotifier: No access token found');
+      state = state.copyWith(isLoading: false, isActive: null, hasNetworkError: false);
       return;
     }
 
     try {
-      final response = await HttpService().getWithCache(
+      final response = await HttpService().get(
         '/subscription/status',
-        cacheDuration: const Duration(minutes: 10),
       );
 
       if (response.statusCode == 200 && response.data is Map<String, dynamic>) {
