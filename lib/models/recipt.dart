@@ -1,7 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
-import 'package:esc_pos_printer_th/esp_pos_printer_th.dart';
-import 'package:esc_pos_utils/esc_pos_utils.dart';
-import 'package:pos_app/models/product.dart';
+import 'package:esc_pos_printer_plus/esc_pos_printer_plus.dart';
+import 'package:esc_pos_utils_plus/esc_pos_utils_plus.dart';
+import 'package:flow/models/product.dart';
 
 class ReceiptPrinter {
   static NetworkPrinter? _printer;

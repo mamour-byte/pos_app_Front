@@ -2,6 +2,7 @@ class Product {
   final String id;
   final String name;
   final double price;
+  final double? costPrice;
   final int stock;
   int quantity;
   final bool isActive;
@@ -14,8 +15,9 @@ class Product {
     required this.id,
     required this.name,
     required this.price,
+    this.costPrice,
     required this.stock,
-    required this.isActive ,
+    required this.isActive,
     required this.companyId,
     this.categoryId,
     this.trackStock = false,
@@ -28,6 +30,9 @@ class Product {
       id: json['id'],
       name: json['name'],
       price: (json['price'] as num).toDouble(),
+      costPrice: json['costPrice'] != null
+          ? (json['costPrice'] as num).toDouble()
+          : null,
       stock: _parseStock(json),
       isActive: json['isActive'] ?? true, // fallback en cas de champ manquant
       quantity: (json['quantity'] is int && json['quantity'] != null)
@@ -36,8 +41,8 @@ class Product {
       companyId: json['companyId'],
       categoryId: json['categoryId'] as String?,
       trackStock: json['trackStock'] as bool? ?? false,
-      createdAt: json['createdAt'] != null 
-          ? DateTime.parse(json['createdAt']) 
+      createdAt: json['createdAt'] != null
+          ? DateTime.parse(json['createdAt'])
           : DateTime.now(),
     );
   }
@@ -46,7 +51,7 @@ class Product {
     // Si trackStock est false, le stock n'est pas suivi
     final trackStock = json['trackStock'] as bool? ?? false;
     if (!trackStock) return 0;
-    
+
     // Essayer de lire depuis le tableau stocks (par branche)
     if (json['stocks'] is List && json['stocks'] != null) {
       final stocks = json['stocks'] as List;
@@ -62,19 +67,17 @@ class Product {
         return totalStock;
       }
     }
-    
+
     // Fallback: lire le champ stock à la racine
     return (json['stock'] as num?)?.toInt() ?? 0;
   }
-
-  
-
 
   Map<String, dynamic> toJson() {
     return {
       'id': id,
       'name': name,
       'price': price,
+      'costPrice': costPrice,
       'stock': stock,
       'quantity': quantity,
       'companyId': companyId,
@@ -89,6 +92,7 @@ class Product {
       id: id,
       name: name,
       price: price,
+      costPrice: costPrice,
       stock: stock,
       companyId: companyId,
       categoryId: categoryId,
@@ -98,5 +102,4 @@ class Product {
       createdAt: createdAt,
     );
   }
-
 }

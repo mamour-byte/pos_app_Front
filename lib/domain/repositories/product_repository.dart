@@ -35,6 +35,7 @@ abstract class ProductRepository {
   Future<Either<Failure, Product>> createProduct({
     required String name,
     required double price,
+    double? costPrice,
     int? stock,
     String? sku,
     String? barcode,

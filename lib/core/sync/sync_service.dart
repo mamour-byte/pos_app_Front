@@ -22,11 +22,9 @@ class SyncService {
   // Pas de TTL strict : le cache est valide jusqu'à la prochaine connexion.
 
   Future<void> refreshAll() async {
-    await Future.wait([
-      _refreshProducts(),
-      _refreshCategories(),
-      _refreshBranches(),
-    ]);
+    await _refreshProducts();
+    await _refreshCategories();
+    await _refreshBranches();
   }
 
   Future<void> _refreshProducts() async {

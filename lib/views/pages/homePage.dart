@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/layout/responsive_breakpoints.dart';
 import '../../core/navigation/app_navigation.dart';
-import '../../core/theme/custom_loader.dart';
+import '../../core/theme/app_metrics.dart';
 import '../../models/dashboard_summary.dart';
 import '../../models/sale.dart';
 import '../../models/user.dart';
@@ -11,6 +11,7 @@ import '../../presentation/providers/providers.dart';
 import '../../services/products_services.dart';
 import '../../services/sale_service.dart';
 import '../../services/user_services.dart';
+import '../../widgets/app_state_view.dart';
 import '../../widgets/setting_page.dart';
 import 'ProfilPage.dart';
 import 'SaleDetail.dart';
@@ -30,7 +31,6 @@ class HomePage extends ConsumerStatefulWidget {
 
 class _HomePageState extends ConsumerState<HomePage>
     with SingleTickerProviderStateMixin {
-
   // ── UI state ──────────────────────────────
   bool _showRevenue = true;
   bool _isLoading = true;
@@ -139,23 +139,31 @@ class _HomePageState extends ConsumerState<HomePage>
 
       final summary = summaryResponse.data;
       if (summary is! DashboardSummary) {
-        if (mounted) setState(() { _isLoading = false; _loadError = LoadError.unknown; });
+        if (mounted)
+          setState(() {
+            _isLoading = false;
+            _loadError = LoadError.unknown;
+          });
         return;
       }
 
       if (!mounted) return;
       setState(() {
-        _currentUser      = summary.user;
-        _todayRevenue     = summary.today.total;
-        todaySalesCount   = summary.today.count;
-        monthlyRevenue    = summary.monthly.total;
+        _currentUser = summary.user;
+        _todayRevenue = summary.today.total;
+        todaySalesCount = summary.today.count;
+        monthlyRevenue = summary.monthly.total;
         monthlySalesCount = summary.monthly.count;
-        dailyAverage      = summary.dailyAverage;
-        _isLoading        = false;
+        dailyAverage = summary.dailyAverage;
+        _isLoading = false;
       });
     } catch (e) {
       debugPrint("❌ Exception loadUserData: $e");
-      if (mounted) setState(() { _isLoading = false; _loadError = LoadError.unknown; });
+      if (mounted)
+        setState(() {
+          _isLoading = false;
+          _loadError = LoadError.unknown;
+        });
     }
   }
 
@@ -205,7 +213,8 @@ class _HomePageState extends ConsumerState<HomePage>
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text("Problème persistant".tr()),
         content: Text(
-          "Le serveur ne répond pas. Vérifiez votre connexion ou contactez le support.".tr(),
+          "Le serveur ne répond pas. Vérifiez votre connexion ou contactez le support."
+              .tr(),
         ),
         actions: [
           TextButton(
@@ -231,24 +240,36 @@ class _HomePageState extends ConsumerState<HomePage>
 
   String _formatAmount(double? amount) {
     if (amount == null) return '—';
-    return '${NumberFormat.decimalPattern().format(amount.round())} CFA';
+    final formatted = NumberFormat.decimalPattern(
+      'en_US',
+    ).format(amount.round()).replaceAll(',', '.');
+    return '$formatted CFA';
   }
 
   String get _errorTitle {
     switch (_loadError) {
-      case LoadError.network:  return "Pas de connexion".tr();
-      case LoadError.session:  return "Session expirée".tr();
-      case LoadError.server:   return "Erreur serveur".tr();
-      default:                 return "Erreur de chargement".tr();
+      case LoadError.network:
+        return "Pas de connexion".tr();
+      case LoadError.session:
+        return "Session expirée".tr();
+      case LoadError.server:
+        return "Erreur serveur".tr();
+      default:
+        return "Erreur de chargement".tr();
     }
   }
 
   String get _errorMessage {
     switch (_loadError) {
-      case LoadError.network:  return "Vérifiez votre connexion internet et réessayez.".tr();
-      case LoadError.session:  return "Votre session a expiré. Reconnectez-vous.".tr();
-      case LoadError.server:   return "Le serveur ne répond pas. Réessayez dans quelques instants.".tr();
-      default:                 return "Impossible de charger les données. Réessayez.".tr();
+      case LoadError.network:
+        return "Vérifiez votre connexion internet et réessayez.".tr();
+      case LoadError.session:
+        return "Votre session a expiré. Reconnectez-vous.".tr();
+      case LoadError.server:
+        return "Le serveur ne répond pas. Réessayez dans quelques instants."
+            .tr();
+      default:
+        return "Impossible de charger les données. Réessayez.".tr();
     }
   }
 
@@ -259,7 +280,9 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CustomLoader()));
+      return const Scaffold(
+        body: AppLoadingState(message: 'Chargement du tableau de bord...'),
+      );
     }
 
     if (_currentUser == null) {
@@ -270,67 +293,19 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   Widget _buildErrorState() {
-    final colors = Theme.of(context).colorScheme;
-    final text   = Theme.of(context).textTheme;
-
     return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 40),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Icône dans un container arrondi
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: colors.errorContainer,
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  _loadError == LoadError.network
-                      ? Icons.wifi_off_outlined
-                      : _loadError == LoadError.session
-                      ? Icons.lock_outline
-                      : Icons.error_outline,
-                  size: 48,
-                  color: colors.error,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                _errorTitle,
-                style: text.titleLarge?.copyWith(
-                  color: colors.onSurface,
-                  fontWeight: FontWeight.w700,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _errorMessage,
-                style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 32),
-              FilledButton.icon(
-                onPressed: _retryLoad,
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(
-                  _retryCount > 0
-                      ? "Réessayer ($_retryCount/3)".tr()
-                      : "Réessayer".tr(),
-                ),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+      body: AppErrorState(
+        title: _errorTitle,
+        message: _errorMessage,
+        icon: _loadError == LoadError.network
+            ? Icons.wifi_off_outlined
+            : _loadError == LoadError.session
+            ? Icons.lock_outline
+            : Icons.error_outline_rounded,
+        retryLabel: _retryCount > 0
+            ? "Réessayer ($_retryCount/3)".tr()
+            : "Réessayer".tr(),
+        onRetry: _retryLoad,
       ),
     );
   }
@@ -343,8 +318,12 @@ class _HomePageState extends ConsumerState<HomePage>
       backgroundColor: colors.surface,
       body: LayoutBuilder(
         builder: (context, constraints) {
-          final pagePadding    = ResponsiveBreakpoints.pagePaddingForWidth(constraints.maxWidth);
-          final maxContentWidth = ResponsiveBreakpoints.contentMaxWidth(constraints.maxWidth);
+          final pagePadding = ResponsiveBreakpoints.pagePaddingForWidth(
+            constraints.maxWidth,
+          );
+          final maxContentWidth = ResponsiveBreakpoints.contentMaxWidth(
+            constraints.maxWidth,
+          );
 
           return RefreshIndicator(
             onRefresh: _refreshData,
@@ -371,7 +350,7 @@ class _HomePageState extends ConsumerState<HomePage>
                         constraints: BoxConstraints(maxWidth: maxContentWidth),
                         child: Column(
                           children: [
-                            const SizedBox(height: 4),
+                            const SizedBox(height: AppSpace.xs),
 
                             HomeRevenueCard(
                               fadeAnimation: _fadeAnimation,
@@ -382,14 +361,14 @@ class _HomePageState extends ConsumerState<HomePage>
                               onToggleVisibility: () =>
                                   setState(() => _showRevenue = !_showRevenue),
                             ),
-                            const SizedBox(height: 22),
+                            const SizedBox(height: AppSpace.xl),
 
                             HomeStatsSection(
                               fadeAnimation: _fadeAnimation,
                               slideAnimation: _slideAnimation,
                               stats: stats,
                             ),
-                            const SizedBox(height: 22),
+                            const SizedBox(height: AppSpace.xl),
 
                             HomeHistorySection(
                               fadeAnimation: _fadeAnimation,
@@ -400,12 +379,14 @@ class _HomePageState extends ConsumerState<HomePage>
                               onSaleTap: (sale) => Navigator.push(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => DetailSalePage(sale: sale),
+                                  builder: (_) => DetailSalePage(
+                                    sale: sale,
+                                    companyName: _currentUser?.company?.name,
+                                  ),
                                 ),
                               ),
-                              onShowMore: () => setState(
-                                    () => _visibleCount += _pageSize,
-                              ),
+                              onShowMore: () =>
+                                  setState(() => _visibleCount += _pageSize),
                             ),
                           ],
                         ),
@@ -460,9 +441,7 @@ class _HomePageState extends ConsumerState<HomePage>
         final slide = Tween<Offset>(
           begin: const Offset(1.0, 0.0),
           end: Offset.zero,
-        ).animate(
-          CurvedAnimation(parent: animation, curve: Curves.easeInOut),
-        );
+        ).animate(CurvedAnimation(parent: animation, curve: Curves.easeInOut));
 
         return Align(
           alignment: Alignment.centerRight,

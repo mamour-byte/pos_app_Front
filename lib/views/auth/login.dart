@@ -1,9 +1,9 @@
 import 'dart:async';
 
+import 'package:flow/views/auth/register.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pos_app/views/auth/register.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/security/user_preferences.dart';
 import '../../core/security/auth_service.dart';
@@ -333,22 +333,18 @@ class _LoginPageState extends ConsumerState<LoginPage>
     return Column(
       children: [
         // Logo / icône app
-        Container(
-          width: 64,
-          height: 64,
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primary,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Icon(
-            Icons.point_of_sale_rounded,
-            color: theme.colorScheme.onPrimary,
-            size: 32,
+        ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Image.asset(
+            'assets/icon/flow.png',
+            width: 80,
+            height: 80,
+            fit: BoxFit.contain,
           ),
         ),
         const SizedBox(height: 20),
         Text(
-          'SEN POS',
+          'FLOW',
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.bold,
             color: theme.colorScheme.onSurface,

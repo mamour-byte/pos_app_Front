@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pos_app/core/database/app_database.dart';
-import 'package:pos_app/core/network/connectivity_service.dart';
-import 'package:pos_app/core/sync/sync_service.dart';
-import 'package:pos_app/services/http_service.dart';
+import 'package:flow/core/database/app_database.dart';
+import 'package:flow/core/network/connectivity_service.dart';
+import 'package:flow/core/sync/sync_service.dart';
+import 'package:flow/services/http_service.dart';
 
 // Provider pour la base de données locale
 final appDatabaseProvider = Provider<AppDatabase>((ref) {

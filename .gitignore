@@ -43,3 +43,12 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Gradle / Flutter build outputs (never commit these)
+/android/app/build/
+/android/build/
+/android/.gradle/
+/android/.cxx/
+/local.properties
+*.apk
+*.aab

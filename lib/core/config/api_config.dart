@@ -19,7 +19,7 @@ class ApiConfig {
   static String get baseUrl {
     switch (_currentEnvironment) {
       case Environment.dev:
-        return 'http://192.168.1.39:3000';
+        return 'http://10.0.2.2:3000';
       case Environment.staging:
         return 'https://staging-api.yourdomain.com';
       case Environment.production:

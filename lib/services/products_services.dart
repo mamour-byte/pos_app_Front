@@ -33,12 +33,12 @@ Future<APIResponse> getProducts() async {
 }
 
 Future<APIResponse> createProduct(
-    String name,
-    double price,
-    int? stock, {
-      String? categoryId,
-      bool? trackStock,
-    }) async {
+  String name,
+  double price,
+  int? stock, {
+  String? categoryId,
+  bool? trackStock,
+}) async {
   final apiResponse = APIResponse();
 
   try {
@@ -140,4 +140,88 @@ Future<int> getProductCount() async {
   }
 
   return 0;
+}
+
+Future<APIResponse> getStockSummary() async {
+  final apiResponse = APIResponse();
+
+  try {
+    final response = await HttpService().get('/products/stock-summary');
+
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: 'Erreur serveur',
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+
+  return apiResponse;
+}
+
+Future<APIResponse> getProfitabilityKPIs({
+  String? branchId,
+  String? from,
+  String? to,
+}) async {
+  final apiResponse = APIResponse();
+
+  try {
+    final queryParameters = <String, dynamic>{};
+    if (branchId != null) queryParameters['branchId'] = branchId;
+    if (from != null) queryParameters['from'] = from;
+    if (to != null) queryParameters['to'] = to;
+
+    final response = await HttpService().get(
+      '/products/profitability-kpis',
+      queryParameters: queryParameters.isNotEmpty ? queryParameters : null,
+    );
+
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: 'Erreur serveur',
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+
+  return apiResponse;
+}
+
+Future<APIResponse> getProductProfitability({
+  String? branchId,
+  int limit = 20,
+}) async {
+  final apiResponse = APIResponse();
+
+  try {
+    final queryParameters = <String, dynamic>{'limit': limit};
+    if (branchId != null) queryParameters['branchId'] = branchId;
+
+    final response = await HttpService().get(
+      '/products/product-profitability',
+      queryParameters: queryParameters,
+    );
+
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: 'Erreur serveur',
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+
+  return apiResponse;
 }

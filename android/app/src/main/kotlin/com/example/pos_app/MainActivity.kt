@@ -1,4 +1,4 @@
-package com.example.pos_app
+package com.example.flow
 
 import io.flutter.embedding.android.FlutterFragmentActivity
 

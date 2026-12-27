@@ -6,7 +6,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/config/api_config.dart';
 import '../core/network/auth_interceptor.dart';
 import '../core/security/token_manager.dart';
-import 'auth_storage.dart';
 
 class HttpServiceException implements Exception {
   final String message;
@@ -65,35 +64,10 @@ class HttpService {
       AuthInterceptor(_dio, onSessionExpired: _onSessionExpired),
     );
 
-    // Retry 429 avec backoff exponentiel
+    // Gestion des erreurs 429 (Rate Limit) : Ne pas retrier en boucle pour éviter de surcharger le backend
     _dio.interceptors.add(
       InterceptorsWrapper(
         onError: (error, handler) async {
-          final path = error.requestOptions.path;
-          
-          // STRICT : Ne jamais retry les routes d'auth ou d'OTP
-          if (path.contains('/auth/phone') || 
-              path.contains('/otp/') || 
-              path.contains('/login')) {
-            return handler.next(error);
-          }
-
-          if (error.response?.statusCode == 429) {
-            final retryCount =
-                error.requestOptions.extra['retryCount'] as int? ?? 0;
-            if (retryCount < ApiConfig.maxRetryAttempts) {
-              try {
-                await Future.delayed(Duration(seconds: 1 << retryCount));
-                error.requestOptions.extra['retryCount'] = retryCount + 1;
-                final retried = await _dio.fetch(error.requestOptions);
-                return handler.resolve(retried);
-              } on DioException catch (retryError) {
-                return handler.next(retryError);
-              } catch (e) {
-                return handler.next(error);
-              }
-            }
-          }
           return handler.next(error);
         },
       ),

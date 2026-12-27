@@ -1,19 +1,23 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:flow/presentation/providers/offline/offline_providers.dart';
+import 'package:flow/presentation/providers/permissions/permissions_provider.dart';
+import 'package:flow/presentation/providers/providers.dart';
+import 'package:flow/services/http_service.dart';
+import 'package:flow/views/auth/login.dart';
+import 'package:flow/views/auth/splash_page.dart';
+import 'package:flow/views/pages/CartPage.dart';
+import 'package:flow/views/pages/ProductPage.dart';
+import 'package:flow/views/pages/SubscriptionPlan.dart';
+import 'package:flow/views/pages/homePage.dart';
+import 'package:flow/views/pages/reportPage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flashy_tab_bar2/flashy_tab_bar2.dart';
-import 'package:pos_app/core/theme/theme.dart';
-import 'package:pos_app/presentation/providers/offline/offline_providers.dart';
-import 'package:pos_app/presentation/providers/providers.dart';
-import 'package:pos_app/services/http_service.dart';
-import 'package:pos_app/views/auth/login.dart';
-import 'package:pos_app/views/auth/splash_page.dart';
-import 'package:pos_app/views/pages/CartPage.dart';
-import 'package:pos_app/views/pages/ProductPage.dart';
-import 'package:pos_app/views/pages/SubscriptionPlan.dart';
-import 'package:pos_app/views/pages/homePage.dart';
-import 'package:pos_app/views/pages/reportPage.dart';
-import 'package:pos_app/core/database/app_database.dart';
+
+import 'core/security/proactive_refresh_service.dart';
+import 'core/theme/app_metrics.dart';
+import 'core/theme/theme.dart';
+import 'widgets/app_state_view.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -67,6 +71,19 @@ class _MyAppState extends ConsumerState<MyApp> {
     // Initialiser les services offline
     final connectivityService = ref.read(connectivityServiceProvider);
     final syncService = ref.read(syncServiceProvider);
+
+    // Initialiser le service de refresh proactif des tokens
+    ProactiveRefreshService.initialize(widget.httpService.dio);
+    print('[DEBUG] ProactiveRefreshService initialized');
+
+    // Charger les permissions de l'utilisateur au démarrage
+    try {
+      await ref.read(userPermissionsProvider.notifier).initialize();
+      print('[DEBUG] Permissions provider initialized at startup.');
+    } catch (e) {
+      print('[DEBUG] Failed to load permissions at startup: $e');
+      // Continuer même si les permissions échouent
+    }
 
     // Démarrer l'écoute de la connectivité
     await connectivityService.startListening();
@@ -157,17 +174,26 @@ class _MainAppState extends ConsumerState<MainApp> {
 
   void setCurrentIndex(int index) => setState(() => currentIndex = index);
 
-  final List<Widget> pages = const [
-    HomePage(),
-    ProductPage(),
-    CartPage(),
-    ReportPage(),
-  ];
+  List<Widget> _getPages(bool canViewReports) {
+    return [
+      const HomePage(),
+      const ProductPage(),
+      const CartPage(),
+      if (canViewReports) const ReportPage(),
+    ];
+  }
 
-  Widget _buildPersistentTabView() {
+  Widget _buildPersistentTabView(bool canViewReports) {
+    final activePages = _getPages(canViewReports);
+    if (currentIndex >= activePages.length) {
+      currentIndex = activePages.length - 1;
+    }
+    if (currentIndex < 0) {
+      currentIndex = 0;
+    }
     return PageStorage(
       bucket: _pageStorageBucket,
-      child: IndexedStack(index: currentIndex, children: pages),
+      child: IndexedStack(index: currentIndex, children: activePages),
     );
   }
 
@@ -178,7 +204,9 @@ class _MainAppState extends ConsumerState<MainApp> {
 
     // Chargement en cours
     if (isCheckingSubscription || subscriptionState.isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const Scaffold(
+        body: AppLoadingState(message: 'Vérification de votre abonnement...'),
+      );
     }
 
     // Erreur réseau / backend inaccessible → accès autorisé + bannière d'avertissement
@@ -200,41 +228,61 @@ class _MainAppState extends ConsumerState<MainApp> {
     // isActive == false confirmé explicitement par le serveur → abonnement expiré
     if (subscriptionState.isActive == false) {
       return Scaffold(
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(24.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.lock, size: 60, color: Colors.red),
-                const SizedBox(height: 20),
-                Text(
-                  "Votre abonnement a expiré ou est inactif.",
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: () {
-                    // On réinitialise le flag pour permettre une nouvelle vérification après retour
-                    _hasCheckedSubscription = false;
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const SubscriptionPage()),
-                    );
-                  },
-                  child: const Text("Renouveler l'abonnement"),
-                ),
-                const SizedBox(height: 12),
-                TextButton(
-                  onPressed: () {
-                    _hasCheckedSubscription = false;
-                    setState(() => isCheckingSubscription = true);
-                    checkSubscription();
-                  },
-                  child: const Text("Vérifier à nouveau"),
-                ),
-              ],
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpace.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.lock_outline_rounded,
+                    size: 64,
+                    color: Colors.redAccent,
+                  ),
+                  const SizedBox(height: AppSpace.xl),
+                  Text(
+                    "Votre abonnement a expiré ou est inactif.",
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  Text(
+                    "Pour souscrire ou renouveler votre abonnement, veuillez vous rendre sur le site officiel de l'application.",
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurface.withValues(alpha: 0.7),
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpace.xxl),
+                  ElevatedButton.icon(
+                    onPressed: () {
+                      _hasCheckedSubscription = false;
+                      setState(() => isCheckingSubscription = true);
+                      checkSubscription();
+                    },
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text("Vérifier le statut"),
+                  ),
+                  const SizedBox(height: AppSpace.md),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const SubscriptionPage(),
+                        ),
+                      );
+                    },
+                    child: const Text("Détails de l'abonnement"),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -273,6 +321,22 @@ class _MainAppState extends ConsumerState<MainApp> {
     required bool isTablet,
     Widget? banner,
   }) {
+    final canViewReports = ref.watch(
+      hasAnyPermissionProvider(const [
+        'reports.view.own',
+        'reports.view.branch',
+        'reports.view.all',
+      ]),
+    );
+
+    final activePages = _getPages(canViewReports);
+    if (currentIndex >= activePages.length) {
+      currentIndex = activePages.length - 1;
+    }
+    if (currentIndex < 0) {
+      currentIndex = 0;
+    }
+
     return Scaffold(
       body: Column(
         children: [
@@ -281,78 +345,40 @@ class _MainAppState extends ConsumerState<MainApp> {
             child: isTablet
                 ? Row(
                     children: [
-                      Expanded(child: _buildPersistentTabView()),
+                      Expanded(child: _buildPersistentTabView(canViewReports)),
                       if (currentIndex == 0) const VerticalDivider(width: 1),
                     ],
                   )
-                : _buildPersistentTabView(),
+                : _buildPersistentTabView(canViewReports),
           ),
         ],
       ),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Badge de sync en attente
-          Consumer(
-            builder: (context, ref, child) {
-              final db = ref.watch(appDatabaseProvider);
-              return StreamBuilder<int>(
-                stream: db.watchPendingCount(),
-                builder: (context, snapshot) {
-                  final count = snapshot.data ?? 0;
-                  if (count == 0) return const SizedBox.shrink();
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    color: Colors.orange.shade700,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Icon(
-                          Icons.cloud_upload_outlined,
-                          color: Colors.white,
-                          size: 16,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '$count vente(s) en attente de synchronisation',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              );
-            },
+      bottomNavigationBar: FlashyTabBar(
+        selectedIndex: currentIndex,
+        onItemSelected: setCurrentIndex,
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        // showActiveBadge: false,
+        // itemPosition: ItemPosition.fixed,
+        // activeColor: Theme.of(context).colorScheme.onSurface.withOpacity(0.6),
+        // inactiveColor: Theme.of(context).colorScheme.onPrimary.withOpacity(0.7),
+        items: [
+          FlashyTabBarItem(
+            icon: const Icon(Icons.home_rounded, size: 26),
+            title: Text("Accueil".tr()),
           ),
-          FlashyTabBar(
-            selectedIndex: currentIndex,
-            onItemSelected: setCurrentIndex,
-            backgroundColor: Theme.of(context).colorScheme.primary,
-            items: [
-              FlashyTabBarItem(
-                icon: const Icon(Icons.home, size: 28),
-                title: Text("Accueil".tr()),
-              ),
-              FlashyTabBarItem(
-                icon: const Icon(Icons.storefront, size: 28),
-                title: Text("Produits".tr()),
-              ),
-              FlashyTabBarItem(
-                icon: const Icon(Icons.shopping_cart, size: 28),
-                title: Text("Panier".tr()),
-              ),
-              FlashyTabBarItem(
-                icon: const Icon(Icons.bar_chart, size: 28),
-                title: Text("Rapport".tr()),
-              ),
-            ],
+          FlashyTabBarItem(
+            icon: const Icon(Icons.storefront_outlined, size: 26),
+            title: Text("Produits".tr()),
           ),
+          FlashyTabBarItem(
+            icon: const Icon(Icons.shopping_cart_outlined, size: 26),
+            title: Text("Panier".tr()),
+          ),
+          if (canViewReports)
+            FlashyTabBarItem(
+              icon: const Icon(Icons.bar_chart_rounded, size: 26),
+              title: Text("Rapport".tr()),
+            ),
         ],
       ),
     );

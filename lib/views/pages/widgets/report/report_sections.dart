@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_metrics.dart';
+
 // ─────────────────────────────────────────────
 // Data model
 // ─────────────────────────────────────────────
@@ -37,17 +39,15 @@ class ReportStatsSummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Toujours 2 colonnes (mobile & tablette), 4 sur desktop
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        final crossAxisCount = width >= 960 ? 4 : 2;
-        final spacing = 12.0;
+        final crossAxisCount = width < 600 ? 2 : 3;
+        final spacing = AppSpace.md;
 
-        // Calculer la largeur de chaque carte
-        final cardWidth = (width - spacing * (crossAxisCount - 1)) / crossAxisCount;
-        // Hauteur fixe raisonnable
-        final cardHeight = 130.0;
+        final cardWidth =
+            (width - spacing * (crossAxisCount - 1)) / crossAxisCount;
+        final cardHeight = crossAxisCount == 2 ? 138.0 : 132.0;
 
         return Wrap(
           spacing: spacing,
@@ -55,9 +55,12 @@ class ReportStatsSummary extends StatelessWidget {
           children: items.asMap().entries.map((entry) {
             final index = entry.key;
             final stat = entry.value;
-            return SizedBox(
-              width: cardWidth,
-              height: cardHeight,
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: cardWidth,
+                maxWidth: cardWidth,
+                minHeight: cardHeight,
+              ),
               child: AnimatedBuilder(
                 animation: animationController,
                 builder: (context, child) {
@@ -114,10 +117,10 @@ class _ReportStatCard extends StatelessWidget {
     final text = Theme.of(context).textTheme;
 
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(AppSpace.lg),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
         boxShadow: [
           BoxShadow(
@@ -135,7 +138,7 @@ class _ReportStatCard extends StatelessWidget {
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(
               color: stat.color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
             child: Icon(stat.icon, color: stat.color, size: 20),
           ),
@@ -146,20 +149,28 @@ class _ReportStatCard extends StatelessWidget {
             style: text.titleLarge?.copyWith(
               fontWeight: FontWeight.bold,
               color: colors.onSurface,
+              fontSize: 20,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppSpace.xs / 2),
           // Titre
           Text(
             stat.title,
-            style: text.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
+            style: text.bodySmall?.copyWith(color: colors.onSurfaceVariant),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
+          if (stat.subtitle.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.xs / 2),
+            Text(
+              stat.subtitle,
+              style: text.labelSmall?.copyWith(color: colors.primary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ],
       ),
     );
@@ -270,7 +281,13 @@ class ReportSalesChartCard extends StatelessWidget {
                             showTitles: true,
                             getTitlesWidget: (value, meta) {
                               const days = [
-                                "Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim",
+                                "Lun",
+                                "Mar",
+                                "Mer",
+                                "Jeu",
+                                "Ven",
+                                "Sam",
+                                "Dim",
                               ];
                               if (value.toInt() >= 0 &&
                                   value.toInt() < days.length) {
@@ -370,7 +387,9 @@ class ReportRevenueChartCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.4),
+          ),
         ),
         child: const Center(child: CircularProgressIndicator()),
       );
@@ -383,7 +402,9 @@ class ReportRevenueChartCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.4),
+          ),
         ),
         child: Center(
           child: Text(
@@ -398,8 +419,18 @@ class ReportRevenueChartCard extends StatelessWidget {
     if (maxY == 0) maxY = 10;
 
     const displayMonths = [
-      'Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Jun',
-      'Jul', 'Aoû', 'Sep', 'Oct', 'Nov', 'Déc',
+      'Jan',
+      'Fév',
+      'Mar',
+      'Avr',
+      'Mai',
+      'Jun',
+      'Jul',
+      'Aoû',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Déc',
     ];
 
     return Container(
@@ -564,7 +595,9 @@ class ReportProductAnalysisCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.4),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -585,7 +618,9 @@ class ReportProductAnalysisCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: colors.surfaceContainerLow,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.4)),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.4),
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -653,7 +688,8 @@ class ReportProductAnalysisCard extends StatelessWidget {
                 children: topProducts.map((product) {
                   final productName = product['name'] as String? ?? 'Inconnu';
                   final quantitySold = product['quantity_sold'] as int? ?? 0;
-                  final productColor = product['color'] as Color? ?? Colors.grey;
+                  final productColor =
+                      product['color'] as Color? ?? Colors.grey;
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 8.0),
@@ -700,11 +736,7 @@ class ReportProductAnalysisCard extends StatelessWidget {
                 );
               }
               return Column(
-                children: [
-                  chartWidget,
-                  const SizedBox(height: 16),
-                  listWidget,
-                ],
+                children: [chartWidget, const SizedBox(height: 16), listWidget],
               );
             },
           ),

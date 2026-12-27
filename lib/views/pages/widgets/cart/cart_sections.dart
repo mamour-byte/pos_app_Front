@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_metrics.dart';
 import '../../../../models/product.dart';
 
 class CartHeaderSection extends StatelessWidget {
-  const CartHeaderSection({
-    super.key,
-    required this.itemCount,
-  });
+  const CartHeaderSection({super.key, required this.itemCount});
 
   final int itemCount;
 
@@ -25,11 +23,7 @@ class CartHeaderSection extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.shopping_cart_rounded,
-            color: colors.primary,
-            size: 24,
-          ),
+          Icon(Icons.shopping_cart_rounded, color: colors.primary, size: 24),
           const SizedBox(width: 12),
           Text(
             "$itemCount article${itemCount > 1 ? 's' : ''} dans le panier",
@@ -187,9 +181,7 @@ class _CartItemCard extends StatelessWidget {
                       ),
                       Text(
                         "${item.price.toStringAsFixed(0)} F",
-                        style: text.bodyMedium?.copyWith(
-                          color: colors.primary,
-                        ),
+                        style: text.bodyMedium?.copyWith(color: colors.primary),
                       ),
                     ],
                   ),
@@ -216,9 +208,12 @@ class _CartItemCard extends StatelessWidget {
                     children: [
                       IconButton(
                         icon: const Icon(Icons.remove_rounded, size: 20),
+                        tooltip: 'Diminuer la quantité',
                         onPressed: onDecrease,
-                        constraints:
-                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        constraints: const BoxConstraints(
+                          minWidth: AppTapTarget.standard,
+                          minHeight: AppTapTarget.standard,
+                        ),
                       ),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -231,9 +226,12 @@ class _CartItemCard extends StatelessWidget {
                       ),
                       IconButton(
                         icon: const Icon(Icons.add_rounded, size: 20),
+                        tooltip: 'Augmenter la quantité',
                         onPressed: onIncrease,
-                        constraints:
-                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        constraints: const BoxConstraints(
+                          minWidth: AppTapTarget.standard,
+                          minHeight: AppTapTarget.standard,
+                        ),
                       ),
                     ],
                   ),
@@ -245,9 +243,12 @@ class _CartItemCard extends StatelessWidget {
                     color: Colors.red,
                     size: 20,
                   ),
+                  tooltip: 'Retirer du panier',
                   onPressed: onDelete,
-                  constraints:
-                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  constraints: const BoxConstraints(
+                    minWidth: AppTapTarget.standard,
+                    minHeight: AppTapTarget.standard,
+                  ),
                 ),
               ],
             ),
@@ -280,8 +281,8 @@ class CartFooterSection extends StatelessWidget {
     final text = Theme.of(context).textTheme;
 
     return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.all(20),
+      margin: const EdgeInsets.all(AppSpace.lg),
+      padding: const EdgeInsets.all(AppSpace.xl),
       decoration: BoxDecoration(
         color: colors.surfaceVariant.withOpacity(0.8),
         borderRadius: BorderRadius.circular(20),
@@ -305,7 +306,7 @@ class CartFooterSection extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpace.lg),
           DropdownButtonFormField<String>(
             value: selectedPaymentMethod,
             decoration: InputDecoration(
@@ -313,22 +314,32 @@ class CartFooterSection extends StatelessWidget {
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.lg,
+                vertical: AppSpace.md,
+              ),
             ),
             items: const [
               DropdownMenuItem(value: 'CASH', child: Text('Espèces (CASH)')),
               DropdownMenuItem(value: 'WAVE', child: Text('Wave')),
-              DropdownMenuItem(value: 'ORANGE_MONEY', child: Text('Orange Money')),
+              DropdownMenuItem(
+                value: 'ORANGE_MONEY',
+                child: Text('Orange Money'),
+              ),
               DropdownMenuItem(value: 'CARD', child: Text('Carte bancaire')),
             ],
             onChanged: isSubmitting ? null : onPaymentMethodChanged,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: AppSpace.lg),
           SizedBox(
             width: double.infinity,
             child: ElevatedButton(
               onPressed: isSubmitting ? null : onSubmit,
               style: ElevatedButton.styleFrom(
+                minimumSize: const Size(
+                  double.infinity,
+                  AppTapTarget.comfortable + AppSpace.sm,
+                ),
                 backgroundColor: colors.primary,
                 foregroundColor: colors.onPrimary,
                 shape: RoundedRectangleBorder(

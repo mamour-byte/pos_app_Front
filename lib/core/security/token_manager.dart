@@ -11,11 +11,10 @@ class TokenManager {
   static Future<void> saveTokens({
     required String accessToken,
     required String refreshToken,
-  }) =>
-      SecureStorageService.saveTokens(
-        accessToken: accessToken,
-        refreshToken: refreshToken,
-      );
+  }) => SecureStorageService.saveTokens(
+    accessToken: accessToken,
+    refreshToken: refreshToken,
+  );
 
   static Future<String?> getAccessToken() =>
       SecureStorageService.getAccessToken();
@@ -71,5 +70,44 @@ class TokenManager {
     final token = await getAccessToken();
     if (token == null) return true;
     return isExpired(token);
+  }
+
+  /// Retourne true si le token va expirer bientôt (dans les 5 minutes)
+  static bool isExpiringSoon(
+    String token, {
+    Duration threshold = const Duration(minutes: 5),
+  }) {
+    final payload = decodePayload(token);
+    if (payload == null) return true;
+
+    final exp = payload['exp'];
+    if (exp == null) return false;
+
+    final expiry = DateTime.fromMillisecondsSinceEpoch((exp as int) * 1000);
+    return DateTime.now().isAfter(expiry.subtract(threshold));
+  }
+
+  /// Retourne true si le access token actuel va expirer bientôt.
+  static Future<bool> isAccessTokenExpiringSoon({
+    Duration threshold = const Duration(minutes: 5),
+  }) async {
+    final token = await getAccessToken();
+    if (token == null) return true;
+    return isExpiringSoon(token, threshold: threshold);
+  }
+
+  /// Retourne le temps restant avant expiration (null si déjà expiré ou invalide)
+  static Duration? getTimeUntilExpiry(String token) {
+    final payload = decodePayload(token);
+    if (payload == null) return null;
+
+    final exp = payload['exp'];
+    if (exp == null) return null;
+
+    final expiry = DateTime.fromMillisecondsSinceEpoch((exp as int) * 1000);
+    final now = DateTime.now();
+
+    if (now.isAfter(expiry)) return null;
+    return expiry.difference(now);
   }
 }

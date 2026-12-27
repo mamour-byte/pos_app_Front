@@ -44,7 +44,9 @@ Future<List<Sale>> fetchSales() async {
         } else if (data is Map<String, dynamic> && data['data'] is List) {
           salesList = data['data'] as List<dynamic>;
         } else {
-          throw ApiException('Erreur de format JSON : liste de ventes attendue.');
+          throw ApiException(
+            'Erreur de format JSON : liste de ventes attendue.',
+          );
         }
 
         final sales = salesList
@@ -54,7 +56,9 @@ Future<List<Sale>> fetchSales() async {
         sales.sort((a, b) => b.date.compareTo(a.date));
         return sales;
       case 401:
-        throw AuthenticationException('Session expirée. Veuillez vous reconnecter.');
+        throw AuthenticationException(
+          'Session expirée. Veuillez vous reconnecter.',
+        );
       default:
         throw ApiException(
           HttpService.extractErrorMessage(
@@ -121,7 +125,9 @@ Future<SalesData> getTodayTotalRevenue() async {
       case 404:
         return SalesData(total: 0.0, count: 0);
       case 401:
-        throw AuthenticationException('Non autorisé (Today). Token invalide ou expiré.');
+        throw AuthenticationException(
+          'Non autorisé (Today). Token invalide ou expiré.',
+        );
       default:
         throw ApiException(
           HttpService.extractErrorMessage(
@@ -152,7 +158,9 @@ Future<SalesData> getMonthlyTotalRevenue() async {
       case 404:
         return SalesData(total: 0.0, count: 0);
       case 401:
-        throw AuthenticationException('Non autorisé (Month). Token invalide ou expiré.');
+        throw AuthenticationException(
+          'Non autorisé (Month). Token invalide ou expiré.',
+        );
       default:
         throw ApiException(
           HttpService.extractErrorMessage(
@@ -199,6 +207,27 @@ Future<APIResponse> getMonthlyRevenueSummary() async {
       apiResponse.error = HttpService.extractErrorMessage(
         response.data,
         fallback: 'Erreur ${response.statusCode}',
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+
+  return apiResponse;
+}
+
+Future<APIResponse> getMarginSummary() async {
+  final apiResponse = APIResponse();
+
+  try {
+    final response = await HttpService().get('/sales/margin-summary');
+
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: 'Erreur serveur',
       );
     }
   } on HttpServiceException catch (error) {

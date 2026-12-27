@@ -49,6 +49,7 @@ class ProductRepositoryImpl implements ProductRepository {
   Future<Either<Failure, Product>> createProduct({
     required String name,
     required double price,
+    double? costPrice,
     int? stock,
     String? sku,
     String? barcode,
@@ -60,6 +61,7 @@ class ProductRepositoryImpl implements ProductRepository {
       final model = await _remote.createProduct(
         name: name,
         price: price,
+        costPrice: costPrice,
         stock: stock,
         sku: sku,
         barcode: barcode,

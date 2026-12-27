@@ -2,6 +2,7 @@ class Product {
   final String id;
   final String name;
   final double price;
+  final double? costPrice;
   final int stock;
   final bool isArchived;
   final String companyId;
@@ -17,6 +18,7 @@ class Product {
     required this.id,
     required this.name,
     required this.price,
+    this.costPrice,
     required this.stock,
     this.isArchived = false,
     required this.companyId,
@@ -38,6 +40,7 @@ class Product {
     String? id,
     String? name,
     double? price,
+    double? costPrice,
     int? stock,
     bool? isArchived,
     String? companyId,
@@ -52,6 +55,7 @@ class Product {
       id: id ?? this.id,
       name: name ?? this.name,
       price: price ?? this.price,
+      costPrice: costPrice ?? this.costPrice,
       stock: stock ?? this.stock,
       isArchived: isArchived ?? this.isArchived,
       companyId: companyId ?? this.companyId,
@@ -74,5 +78,5 @@ class Product {
 
   @override
   String toString() =>
-      'Product(id: $id, name: $name, price: $price, stock: $stock)';
+      'Product(id: $id, name: $name, price: $price, costPrice: $costPrice, stock: $stock)';
 }

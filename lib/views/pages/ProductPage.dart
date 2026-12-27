@@ -1,14 +1,17 @@
+import 'package:flow/domain/entities/product_category.dart' as cat_entity;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pos_app/models/product.dart' as model;
+import 'package:flow/models/product.dart' as model;
+import '../../core/database/app_database.dart';
 import '../../core/layout/responsive_breakpoints.dart';
+import '../../core/theme/app_metrics.dart';
 import '../../core/theme/custom_loader.dart';
-import '../../core/database/app_database.dart' as drift;
 import '../../domain/entities/product.dart' as entity;
 import '../../presentation/providers/providers.dart';
 import '../../presentation/providers/offline/offline_providers.dart';
+import '../../presentation/providers/permissions/permissions_provider.dart';
+import '../../widgets/app_state_view.dart';
 import 'crud/add_product.dart';
-import '../../domain/entities/product_category.dart';
 
 class ProductPage extends ConsumerStatefulWidget {
   const ProductPage({super.key});
@@ -21,9 +24,10 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   final TextEditingController _searchController = TextEditingController();
 
   List<entity.Product> _filteredProducts = [];
-  List<ProductCategory> _categories = [];
+  List<cat_entity.ProductCategory> _categories = [];
   bool _isRefreshing = false;
   String? _selectedCategoryId;
+  String? _loadError;
 
   @override
   void initState() {
@@ -37,38 +41,45 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   Future<void> _loadProductsFromDB() async {
-    final db = ref.read(appDatabaseProvider);
-    final products = await db.getActiveProducts(
-      categoryId: _selectedCategoryId,
-    );
+    try {
+      final db = ref.read(appDatabaseProvider);
+      final products = await db.getActiveProducts(
+        categoryId: _selectedCategoryId,
+      );
 
-    // Récupérer les stocks pour chaque produit
-    final currentUser = ref.read(authProvider).user;
-    final branchId = currentUser?.branchId;
+      // Récupérer les stocks pour chaque produit
+      final currentUser = ref.read(authProvider).user;
+      final branchId = currentUser?.branchId;
 
-    final productsWithStock = await Future.wait(
-      products.map((p) async {
-        final stockValue = branchId != null
-            ? await db.getStock(p.id, branchId)
-            : 0;
+      final productsWithStock = await Future.wait(
+        products.map((p) async {
+          final stockValue = branchId != null
+              ? await db.getStock(p.id, branchId)
+              : 0;
 
-        return entity.Product(
-          id: p.id,
-          name: p.name,
-          price: p.price,
-          stock: stockValue,
-          companyId: '', // Information manquante en local
-          trackStock: p.trackStock,
-          categoryId: p.categoryId,
-          categoryName: p.categoryName,
-          isArchived: !p.isActive,
-        );
-      }),
-    );
+          return entity.Product(
+            id: p.id,
+            name: p.name,
+            price: p.price,
+            stock: stockValue,
+            companyId: '', // Information manquante en local
+            trackStock: p.trackStock,
+            categoryId: p.categoryId,
+            categoryName: p.categoryName,
+            isArchived: !p.isActive,
+          );
+        }),
+      );
 
-    setState(() {
-      _filteredProducts = productsWithStock;
-    });
+      if (!mounted) return;
+      setState(() {
+        _filteredProducts = productsWithStock;
+        _loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _loadError = e.toString());
+    }
   }
 
   Future<void> _loadCategoriesFromDB() async {
@@ -76,7 +87,13 @@ class _ProductPageState extends ConsumerState<ProductPage> {
     final categories = await db.watchCategories().first;
     setState(() {
       _categories = categories
-          .map((c) => ProductCategory(id: c.id, name: c.name, companyId: ''))
+          .map(
+            (c) => cat_entity.ProductCategory(
+              id: c.id,
+              name: c.name,
+              companyId: '',
+            ),
+          )
           .toList();
     });
   }
@@ -100,6 +117,7 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   void _applyFilters() {
+    if (_loadError != null) return;
     final query = _searchController.text.toLowerCase();
     setState(() {
       _filteredProducts = _filteredProducts.where((p) {
@@ -245,6 +263,9 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final text = Theme.of(context).textTheme;
+    final canManageProducts = ref.watch(
+      hasPermissionProvider('products.manage'),
+    );
 
     return Scaffold(
       backgroundColor: colors.surface,
@@ -271,23 +292,27 @@ class _ProductPageState extends ConsumerState<ProductPage> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () async {
-          final result = await Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const AddProduct()),
-          );
-          if (result == true) {
-            _refreshProducts();
-          }
-        },
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Nouveau produit'),
-        backgroundColor: colors.primary,
-        foregroundColor: colors.onPrimary,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        elevation: 3,
-      ),
+      floatingActionButton: canManageProducts
+          ? FloatingActionButton.extended(
+              onPressed: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AddProduct()),
+                );
+                if (result == true) {
+                  _refreshProducts();
+                }
+              },
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Nouveau produit'),
+              backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              elevation: 3,
+            )
+          : null,
       body: LayoutBuilder(
         builder: (context, constraints) {
           final pagePadding = ResponsiveBreakpoints.pagePaddingForWidth(
@@ -341,7 +366,7 @@ class _ProductPageState extends ConsumerState<ProductPage> {
           child: Container(
             decoration: BoxDecoration(
               color: colors.surfaceVariant.withOpacity(0.5),
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(AppRadius.lg),
               border: Border.all(color: colors.outline.withOpacity(0.2)),
             ),
             child: TextField(
@@ -364,21 +389,24 @@ class _ProductPageState extends ConsumerState<ProductPage> {
                 filled: false,
                 border: InputBorder.none,
                 contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
+                  horizontal: AppSpace.lg,
+                  vertical: AppSpace.md + 2,
                 ),
               ),
             ),
           ),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: AppSpace.md),
         Container(
+          constraints: const BoxConstraints(
+            minHeight: AppTapTarget.comfortable,
+          ),
           decoration: BoxDecoration(
             color: colors.surfaceVariant.withOpacity(0.5),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(AppRadius.lg),
             border: Border.all(color: colors.outline.withOpacity(0.2)),
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpace.md),
           child: DropdownButtonHideUnderline(
             child: DropdownButton<String>(
               value: _selectedCategoryId,
@@ -411,6 +439,10 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   Widget _buildProductsView(double width) {
     if (_isRefreshing) {
       return const Center(child: CustomLoader());
+    }
+
+    if (_loadError != null) {
+      return _buildScrollableState(child: _buildErrorState(_loadError!));
     }
 
     // Use filtered products from local database
@@ -616,6 +648,10 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   Widget _buildProductMenu(entity.Product product, ColorScheme colors) {
+    final canManage = ref.watch(hasPermissionProvider('products.manage'));
+    // Si l'utilisateur ne peut pas gérer, ne pas afficher le menu
+    if (!canManage) return const SizedBox.shrink();
+
     return PopupMenuButton<String>(
       onSelected: (value) async {
         if (value == 'edit') {
@@ -659,61 +695,33 @@ class _ProductPageState extends ConsumerState<ProductPage> {
   }
 
   Widget _buildEmptyState() {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
+    final hasFilters =
+        _searchController.text.trim().isNotEmpty || _selectedCategoryId != null;
 
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(
-          Icons.shopping_bag_outlined,
-          size: 64,
-          color: colors.onSurfaceVariant.withOpacity(0.5),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Aucun produit trouve',
-          style: text.titleMedium?.copyWith(color: colors.onSurfaceVariant),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Ajoutez des produits pour commencer',
-          style: text.bodyMedium?.copyWith(
-            color: colors.onSurfaceVariant.withOpacity(0.7),
-          ),
-          textAlign: TextAlign.center,
-        ),
-      ],
+    return AppEmptyState(
+      title: hasFilters
+          ? 'Aucun produit ne correspond'
+          : 'Aucun produit trouvé',
+      message: hasFilters
+          ? 'Modifiez votre recherche ou votre catégorie pour élargir les résultats.'
+          : 'Ajoutez des produits pour commencer à vendre.',
+      icon: Icons.shopping_bag_outlined,
+      actionLabel: hasFilters ? 'Réinitialiser les filtres' : null,
+      onAction: hasFilters ? _resetFilters : null,
     );
   }
 
   Widget _buildErrorState(String error) {
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(Icons.error_outline, size: 64, color: colors.error),
-        const SizedBox(height: 16),
-        Text(
-          'Erreur de chargement',
-          style: text.titleMedium?.copyWith(color: colors.error),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          error,
-          style: text.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
-          textAlign: TextAlign.center,
-        ),
-        const SizedBox(height: 16),
-        ElevatedButton.icon(
-          onPressed: _refreshProducts,
-          icon: const Icon(Icons.refresh_rounded),
-          label: const Text('Reessayer'),
-        ),
-      ],
+    return AppErrorState(
+      title: 'Erreur de chargement',
+      message: 'Impossible de lire les produits localement : $error',
+      onRetry: _refreshProducts,
     );
+  }
+
+  void _resetFilters() {
+    _searchController.clear();
+    _onCategoryChanged(null);
   }
 
   void _showEditProductDialog(entity.Product product) {

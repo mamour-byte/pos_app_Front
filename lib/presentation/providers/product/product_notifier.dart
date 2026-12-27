@@ -30,9 +30,10 @@ class ProductNotifier extends StateNotifier<ProductState> {
     );
   }
 
-  Future<bool> createProduct({
+  Future<Product?> createProduct({
     required String name,
     required double price,
+    double? costPrice,
     int? stock,
     String? sku,
     String? barcode,
@@ -43,6 +44,7 @@ class ProductNotifier extends StateNotifier<ProductState> {
     final result = await _repository.createProduct(
       name: name,
       price: price,
+      costPrice: costPrice,
       stock: stock,
       sku: sku,
       barcode: barcode,
@@ -50,14 +52,14 @@ class ProductNotifier extends StateNotifier<ProductState> {
       categoryId: categoryId,
       trackStock: trackStock,
     );
-    return result.fold((_) => false, (product) {
+    return result.fold((_) => null, (product) {
       if (state.hasData) {
         state = ProductState.loaded([
           product,
           ...state.products,
         ], totalCount: state.totalCount + 1);
       }
-      return true;
+      return product;
     });
   }
 

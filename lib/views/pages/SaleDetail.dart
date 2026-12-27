@@ -1,16 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../../models/sale.dart';
+import '../../services/pdf_service.dart';
+import 'CreateCreditNotePage.dart';
 
 class DetailSalePage extends StatelessWidget {
   final Sale sale;
   final String? companyName; // Optionnel, à passer depuis la page précédente
 
-  const DetailSalePage({
-    Key? key,
-    required this.sale,
-    this.companyName,
-  }) : super(key: key);
+  const DetailSalePage({Key? key, required this.sale, this.companyName})
+    : super(key: key);
 
   @override
   Widget build(BuildContext context) {
@@ -103,9 +102,7 @@ class DetailSalePage extends StatelessWidget {
                 children: [
                   Text(
                     "Montant total",
-                    style: text.titleMedium?.copyWith(
-                      color: colors.onSurface,
-                    ),
+                    style: text.titleMedium?.copyWith(color: colors.onSurface),
                   ),
                   const SizedBox(height: 8),
                   Text(
@@ -283,6 +280,22 @@ class DetailSalePage extends StatelessWidget {
                     ),
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _generatePdf(context),
+                    icon: Icon(Icons.picture_as_pdf_outlined),
+                    label: Text("PDF"),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: colors.primary,
+                      side: BorderSide(color: colors.primary),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ],
@@ -291,7 +304,11 @@ class DetailSalePage extends StatelessWidget {
     );
   }
 
-  Widget _buildSaleItemRow(SaleItem saleItem, ColorScheme colors, TextTheme text) {
+  Widget _buildSaleItemRow(
+    SaleItem saleItem,
+    ColorScheme colors,
+    TextTheme text,
+  ) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -343,7 +360,10 @@ class DetailSalePage extends StatelessWidget {
                     if (saleItem.product?.category != null) ...[
                       const SizedBox(height: 6),
                       Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
                           color: colors.tertiaryContainer,
                           borderRadius: BorderRadius.circular(12),
@@ -429,10 +449,10 @@ class DetailSalePage extends StatelessWidget {
     );
   }
 
-  void _showOptionsMenu(BuildContext context) {
+  void _showOptionsMenu(BuildContext parentContext) {
     showModalBottomSheet(
-      context: context,
-      builder: (context) {
+      context: parentContext,
+      builder: (sheetContext) {
         return Container(
           padding: const EdgeInsets.all(16),
           child: Column(
@@ -442,24 +462,32 @@ class DetailSalePage extends StatelessWidget {
                 leading: Icon(Icons.edit_outlined),
                 title: Text("Modifier la vente"),
                 onTap: () {
-                  Navigator.pop(context);
-                  _editSale(context);
+                  Navigator.pop(sheetContext);
+                  _editSale(parentContext);
                 },
               ),
               ListTile(
                 leading: Icon(Icons.receipt_long_outlined),
                 title: Text("Générer un ticket"),
                 onTap: () {
-                  Navigator.pop(context);
-                  _generateReceipt(context);
+                  Navigator.pop(sheetContext);
+                  _generateReceipt(parentContext);
+                },
+              ),
+              ListTile(
+                leading: Icon(Icons.picture_as_pdf_outlined),
+                title: Text("Exporter en PDF"),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _generatePdf(parentContext);
                 },
               ),
               ListTile(
                 leading: Icon(Icons.share_outlined),
                 title: Text("Partager"),
                 onTap: () {
-                  Navigator.pop(context);
-                  _shareSale(context);
+                  Navigator.pop(sheetContext);
+                  _shareSale(parentContext);
                 },
               ),
             ],
@@ -470,16 +498,9 @@ class DetailSalePage extends StatelessWidget {
   }
 
   void _editSale(BuildContext context) {
-    // TODO: Implémenter la fonction de modification
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text("Fonction de modification à implémenter"),
-        duration: const Duration(seconds: 3),
-        action: SnackBarAction(
-          label: "OK",
-          onPressed: () {},
-        ),
-      ),
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => CreateCreditNotePage(sale: sale)),
     );
   }
 
@@ -489,10 +510,7 @@ class DetailSalePage extends StatelessWidget {
       SnackBar(
         content: Text("Génération du ticket à implémenter"),
         duration: const Duration(seconds: 3),
-        action: SnackBarAction(
-          label: "OK",
-          onPressed: () {},
-        ),
+        action: SnackBarAction(label: "OK", onPressed: () {}),
       ),
     );
   }
@@ -503,11 +521,200 @@ class DetailSalePage extends StatelessWidget {
       SnackBar(
         content: Text("Fonction de partage à implémenter"),
         duration: const Duration(seconds: 3),
-        action: SnackBarAction(
-          label: "OK",
-          onPressed: () {},
-        ),
+        action: SnackBarAction(label: "OK", onPressed: () {}),
       ),
+    );
+  }
+
+  Future<void> _generatePdf(BuildContext context) async {
+    // 1. Demander les infos du client (Optionnel)
+    final customerInfo = await _showCustomerInfoDialog(context);
+
+    // Si l'utilisateur clique sur Annuler (le dialogue retourne null), on arrête la génération
+    if (customerInfo == null) return;
+
+    // Si le nom du client est vide, on considère qu'il n'y a pas d'infos client à afficher
+    final finalCustomerInfo = customerInfo.name.isEmpty ? null : customerInfo;
+
+    // 2. Afficher un indicateur de chargement non-dismissible
+    if (!context.mounted) return;
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (BuildContext dialogContext) {
+        return Center(
+          child: Card(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  CircularProgressIndicator(),
+                  SizedBox(height: 16),
+                  Text(
+                    "Génération du PDF...",
+                    style: TextStyle(fontWeight: FontWeight.w500),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    try {
+      await PdfService.generateAndShareInvoice(
+        sale,
+        companyName: companyName,
+        customerInfo: finalCustomerInfo,
+      );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text("Erreur lors de la génération du PDF : $e"),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 3),
+          ),
+        );
+      }
+    } finally {
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pop();
+      }
+    }
+  }
+
+  Future<CustomerInfo?> _showCustomerInfoDialog(BuildContext context) async {
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    final addressController = TextEditingController();
+    final emailController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    final colors = Theme.of(context).colorScheme;
+
+    return showDialog<CustomerInfo?>(
+      context: context,
+      barrierDismissible: true,
+      builder: (BuildContext dialogContext) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: Row(
+            children: [
+              Icon(Icons.person_add_alt_1_outlined, color: colors.primary),
+              const SizedBox(width: 10),
+              const Text("Infos Client (Optionnel)"),
+            ],
+          ),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    "Entrez les informations du client à afficher sur la facture.",
+                    style: TextStyle(fontSize: 13, color: Colors.grey),
+                  ),
+                  const SizedBox(height: 16),
+                  TextFormField(
+                    controller: nameController,
+                    decoration: InputDecoration(
+                      labelText: "Nom du client",
+                      prefixIcon: const Icon(Icons.person_outline),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: phoneController,
+                    decoration: InputDecoration(
+                      labelText: "Téléphone",
+                      prefixIcon: const Icon(Icons.phone_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    keyboardType: TextInputType.phone,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: addressController,
+                    decoration: InputDecoration(
+                      labelText: "Adresse",
+                      prefixIcon: const Icon(Icons.location_on_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: emailController,
+                    decoration: InputDecoration(
+                      labelText: "Email",
+                      prefixIcon: const Icon(Icons.email_outlined),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    keyboardType: TextInputType.emailAddress,
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actionsAlignment: MainAxisAlignment.spaceBetween,
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop(); // Annuler -> null
+              },
+              child: const Text("Annuler", style: TextStyle(color: Colors.red)),
+            ),
+            TextButton(
+              onPressed: () {
+                // Passer -> retourne un CustomerInfo vide
+                Navigator.of(dialogContext).pop(const CustomerInfo(name: ''));
+              },
+              child: const Text("Passer"),
+            ),
+            ElevatedButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                if (name.isEmpty) {
+                  Navigator.of(dialogContext).pop(const CustomerInfo(name: ''));
+                } else {
+                  Navigator.of(dialogContext).pop(
+                    CustomerInfo(
+                      name: name,
+                      phone: phoneController.text.trim(),
+                      address: addressController.text.trim(),
+                      email: emailController.text.trim(),
+                    ),
+                  );
+                }
+              },
+              style: ElevatedButton.styleFrom(
+                backgroundColor: colors.primary,
+                foregroundColor: colors.onPrimary,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: const Text("Valider"),
+            ),
+          ],
+        );
+      },
     );
   }
 }

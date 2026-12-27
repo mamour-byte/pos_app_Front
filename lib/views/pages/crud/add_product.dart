@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../services/products_services.dart';
 import '../../../widgets/custom_input.dart';
 import '../../../presentation/providers/providers.dart';
+import '../../../presentation/providers/offline/offline_providers.dart';
 
 class AddProduct extends ConsumerStatefulWidget {
   const AddProduct({super.key});
@@ -16,6 +16,7 @@ class _AddProductState extends ConsumerState<AddProduct> {
   final _formKey = GlobalKey<FormState>();
   final TextEditingController _nameController = TextEditingController();
   final TextEditingController _priceController = TextEditingController();
+  final TextEditingController _costPriceController = TextEditingController();
   final TextEditingController _stockController = TextEditingController();
   final TextEditingController _newCategoryController = TextEditingController();
   bool _loading = false;
@@ -34,17 +35,33 @@ class _AddProductState extends ConsumerState<AddProduct> {
     if (_formKey.currentState!.validate()) {
       setState(() => _loading = true);
 
-      final success = await ref.read(productProvider.notifier).createProduct(
-        name: _nameController.text.trim(),
-        price: double.tryParse(_priceController.text.trim()) ?? 0,
-        stock: _trackStock ? (int.tryParse(_stockController.text.trim()) ?? 0) : null,
-        categoryId: _selectedCategoryId,
-        trackStock: _trackStock,
-      );
+      final stockValue = _trackStock
+          ? (int.tryParse(_stockController.text.trim()) ?? 0)
+          : null;
+      final costPriceValue = _costPriceController.text.trim().isNotEmpty
+          ? double.tryParse(_costPriceController.text.trim())
+          : null;
+      final createdProduct = await ref
+          .read(productProvider.notifier)
+          .createProduct(
+            name: _nameController.text.trim(),
+            price: double.tryParse(_priceController.text.trim()) ?? 0,
+            costPrice: costPriceValue,
+            stock: stockValue,
+            categoryId: _selectedCategoryId,
+            trackStock: _trackStock,
+          );
 
       setState(() => _loading = false);
 
-      if (success) {
+      if (createdProduct != null) {
+        // Rafraîchir les produits pour synchroniser les stocks depuis le serveur
+        try {
+          await ref.read(syncServiceProvider).refreshAll();
+        } catch (e) {
+          print('Erreur lors du refresh: $e');
+        }
+
         ScaffoldMessenger.of(context).clearSnackBars();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -148,7 +165,7 @@ class _AddProductState extends ConsumerState<AddProduct> {
               const SizedBox(height: 16),
               CustomInput(
                 controller: _priceController,
-                label: "Prix (FCFA)",
+                label: "Prix de vente (FCFA)",
                 hintText: "Ex: 2500",
                 icon: Icons.attach_money,
                 validator: (value) {
@@ -161,9 +178,26 @@ class _AddProductState extends ConsumerState<AddProduct> {
                 },
               ),
               const SizedBox(height: 16),
+              CustomInput(
+                controller: _costPriceController,
+                label: "Prix d'achat (FCFA) - Optionnel",
+                hintText: "Ex: 1500",
+                icon: Icons.shopping_cart,
+                validator: (value) {
+                  if (value != null && value.isNotEmpty) {
+                    final parsed = double.tryParse(value);
+                    if (parsed == null || parsed < 0)
+                      return "Entrez un prix valide";
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 16),
               SwitchListTile(
                 title: const Text('Suivre le stock'),
-                subtitle: const Text('Activer le suivi des stocks pour ce produit'),
+                subtitle: const Text(
+                  'Activer le suivi des stocks pour ce produit',
+                ),
                 value: _trackStock,
                 onChanged: (value) {
                   setState(() {

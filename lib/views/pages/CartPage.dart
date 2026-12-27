@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/database/app_database.dart' hide Product;
 import '../../models/product.dart';
 import '../../models/recipt.dart';
 import '../../models/user.dart';
 import '../../domain/entities/sale.dart';
 import '../../presentation/providers/providers.dart';
 import '../../presentation/providers/offline/offline_providers.dart';
+import '../../presentation/providers/permissions/permissions_provider.dart';
 import '../../services/user_services.dart';
 import '../../data/repositories/settings_repository.dart';
 import 'widgets/cart/cart_sections.dart';
@@ -88,6 +88,15 @@ class _CartPageState extends ConsumerState<CartPage>
     String paymentMethod,
   ) async {
     if (cartItems.isEmpty || isSubmitting) return;
+
+    // Vérifier la permission de créer une vente
+    final canCreateSale = ref.read(hasPermissionProvider('sales.create'));
+    if (!canCreateSale) {
+      _showErrorNotification(
+        'Permission refusée : vous ne pouvez pas créer de ventes.',
+      );
+      return;
+    }
 
     setState(() => isSubmitting = true);
     HapticFeedback.lightImpact();

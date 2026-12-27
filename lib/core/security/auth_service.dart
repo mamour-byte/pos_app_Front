@@ -4,6 +4,7 @@ import 'auth_storage.dart';
 import 'pin_service.dart';
 
 import '../security/token_manager.dart';
+import '../../services/permissions_service.dart';
 
 class AuthService {
   final Dio dio;
@@ -31,7 +32,10 @@ class AuthService {
   /// Rafraîchit les tokens JWT
   Future<RefreshResult> refreshTokens() async {
     if (_isRefreshing) {
-      return RefreshResult(success: false, error: 'Refresh already in progress');
+      return RefreshResult(
+        success: false,
+        error: 'Refresh already in progress',
+      );
     }
     _isRefreshing = true;
 
@@ -43,14 +47,16 @@ class AuthService {
     final deviceId = await DeviceService.getOrCreateDeviceId();
 
     try {
-      final response = await dio.post('/auth/refresh', data: {
-        'refreshToken': session.refreshToken,
-        'deviceId': deviceId,
-      });
+      final response = await dio.post(
+        '/auth/refresh',
+        data: {'refreshToken': session.refreshToken, 'deviceId': deviceId},
+      );
 
       final data = response.data as Map<String, dynamic>;
-      final newAccessToken = (data['access_token'] ?? data['accessToken'] ?? '').toString();
-      final newRefreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
+      final newAccessToken = (data['access_token'] ?? data['accessToken'] ?? '')
+          .toString();
+      final newRefreshToken =
+          (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
 
       // Mettre à jour l'accessToken
       await setAccessToken(newAccessToken);
@@ -131,21 +137,28 @@ class AuthService {
     final deviceId = await DeviceService.getOrCreateDeviceId();
 
     try {
-      final response = await dio.post('/auth/phone/login/new-device', data: {
-        'phoneNumber': phoneNumber,
-        'pin': pin,
-        'otpToken': otpToken,
-        'deviceId': deviceId,
-      });
+      final response = await dio.post(
+        '/auth/phone/login/new-device',
+        data: {
+          'phoneNumber': phoneNumber,
+          'pin': pin,
+          'otpToken': otpToken,
+          'deviceId': deviceId,
+        },
+      );
 
       final data = response.data as Map<String, dynamic>;
-      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '').toString();
-      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
+      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '')
+          .toString();
+      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '')
+          .toString();
       final user = (data['user'] ?? data) as Map<String, dynamic>;
 
       // Hasher le PIN localement
       final pinHash = await PinService.hashPin(pin, deviceId);
-      print('[DEBUG] AuthService.loginWithOtp: Generated pinHash for save: $pinHash (deviceId: $deviceId)');
+      print(
+        '[DEBUG] AuthService.loginWithOtp: Generated pinHash for save: $pinHash (deviceId: $deviceId)',
+      );
 
       // Sauvegarder la session
       await AuthStorage.saveSession(
@@ -162,13 +175,26 @@ class AuthService {
       // Mettre l'accessToken
       await setAccessToken(accessToken);
 
+      // Charger les permissions de l'utilisateur
+      try {
+        final permissions = await fetchUserPermissions();
+        print('[DEBUG] Permissions loaded: $permissions');
+        // Sauvegarder les permissions localement
+        await AuthStorage.savePermissions(permissions);
+      } catch (e) {
+        print('[DEBUG] Failed to load permissions: $e');
+        // Continuer même si les permissions échouent
+      }
+
       return LoginResult(success: true, user: user);
     } on DioException catch (e) {
       return LoginResult(
         success: false,
         error: e.message,
         statusCode: e.response?.statusCode,
-        errorData: e.response?.data is Map<String, dynamic> ? e.response?.data : null,
+        errorData: e.response?.data is Map<String, dynamic>
+            ? e.response?.data
+            : null,
       );
     } catch (e) {
       return LoginResult(success: false, error: e.toString());
@@ -185,22 +211,29 @@ class AuthService {
     final deviceId = await DeviceService.getOrCreateDeviceId();
 
     try {
-      final response = await dio.post('/auth/phone/register', data: {
-        'phoneNumber': phoneNumber,
-        'pin': pin,
-        'otpToken': otpToken,
-        'deviceId': deviceId,
-        ...companyData,
-      });
+      final response = await dio.post(
+        '/auth/phone/register',
+        data: {
+          'phoneNumber': phoneNumber,
+          'pin': pin,
+          'otpToken': otpToken,
+          'deviceId': deviceId,
+          ...companyData,
+        },
+      );
 
       final data = response.data as Map<String, dynamic>;
-      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '').toString();
-      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
+      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '')
+          .toString();
+      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '')
+          .toString();
       final user = (data['user'] ?? data) as Map<String, dynamic>;
 
       // Hasher le PIN localement
       final pinHash = await PinService.hashPin(pin, deviceId);
-      print('[DEBUG] AuthService.loginWithOtp: Generated pinHash for save: $pinHash (deviceId: $deviceId)');
+      print(
+        '[DEBUG] AuthService.loginWithOtp: Generated pinHash for save: $pinHash (deviceId: $deviceId)',
+      );
 
       // Sauvegarder la session
       await AuthStorage.saveSession(
@@ -217,13 +250,26 @@ class AuthService {
       // Mettre l'accessToken
       await setAccessToken(accessToken);
 
+      // Charger les permissions de l'utilisateur
+      try {
+        final permissions = await fetchUserPermissions();
+        print('[DEBUG] Permissions loaded: $permissions');
+        // Sauvegarder les permissions localement
+        await AuthStorage.savePermissions(permissions);
+      } catch (e) {
+        print('[DEBUG] Failed to load permissions: $e');
+        // Continuer même si les permissions échouent
+      }
+
       return LoginResult(success: true, user: user);
     } on DioException catch (e) {
       return LoginResult(
         success: false,
         error: e.message,
         statusCode: e.response?.statusCode,
-        errorData: e.response?.data is Map<String, dynamic> ? e.response?.data : null,
+        errorData: e.response?.data is Map<String, dynamic>
+            ? e.response?.data
+            : null,
       );
     } catch (e) {
       return LoginResult(success: false, error: e.toString());
@@ -238,10 +284,10 @@ class AuthService {
     if (session?.refreshToken != null) {
       try {
         // Révoquer côté serveur
-        await dio.post('/auth/logout-device', data: {
-          'refreshToken': session!.refreshToken,
-          'deviceId': deviceId,
-        });
+        await dio.post(
+          '/auth/logout-device',
+          data: {'refreshToken': session!.refreshToken, 'deviceId': deviceId},
+        );
       } catch (e) {
         // Continuer même si le réseau est indisponible
       }
@@ -270,24 +316,28 @@ class AuthService {
       await AuthStorage.clearSession();
 
       // 2. Réinitialiser le PIN côté serveur
-      await dio.post('/auth/phone/pin/reset', data: {
-        'phoneNumber': phoneNumber,
-        'pin': newPin,
-        'otpToken': otpToken,
-      });
+      await dio.post(
+        '/auth/phone/pin/reset',
+        data: {'phoneNumber': phoneNumber, 'pin': newPin, 'otpToken': otpToken},
+      );
 
       // 3. Reconnecter avec le nouveau PIN pour obtenir de nouveaux tokens
       final deviceId = await DeviceService.getOrCreateDeviceId();
-      final response = await dio.post('/auth/phone/login/new-device', data: {
-        'phoneNumber': phoneNumber,
-        'pin': newPin,
-        'otpToken': otpToken,
-        'deviceId': deviceId,
-      });
+      final response = await dio.post(
+        '/auth/phone/login/new-device',
+        data: {
+          'phoneNumber': phoneNumber,
+          'pin': newPin,
+          'otpToken': otpToken,
+          'deviceId': deviceId,
+        },
+      );
 
       final data = response.data as Map<String, dynamic>;
-      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '').toString();
-      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '').toString();
+      final accessToken = (data['access_token'] ?? data['accessToken'] ?? '')
+          .toString();
+      final refreshToken = (data['refresh_token'] ?? data['refreshToken'] ?? '')
+          .toString();
       final user = (data['user'] ?? data) as Map<String, dynamic>;
 
       // 4. Mettre à jour le hash PIN local et sauvegarder la nouvelle session
@@ -355,9 +405,4 @@ class ResetPinResult {
   ResetPinResult({required this.success, this.error});
 }
 
-enum AppState {
-  loading,
-  pinScreen,
-  otpScreen,
-  authenticated,
-}
+enum AppState { loading, pinScreen, otpScreen, authenticated }

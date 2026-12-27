@@ -4,6 +4,7 @@ class ProductModel {
   final String id;
   final String name;
   final double price;
+  final double? costPrice;
   final int stock;
   final String? sku;
   final String? barcode;
@@ -18,6 +19,7 @@ class ProductModel {
     required this.id,
     required this.name,
     required this.price,
+    this.costPrice,
     required this.stock,
     this.sku,
     this.barcode,
@@ -33,6 +35,9 @@ class ProductModel {
     id: json['id'] as String,
     name: json['name'] as String,
     price: (json['price'] as num).toDouble(),
+    costPrice: json['costPrice'] != null
+        ? (json['costPrice'] as num).toDouble()
+        : null,
     stock: _parseStock(json),
     sku: json['sku'] as String?,
     barcode: json['barcode'] as String?,
@@ -50,7 +55,7 @@ class ProductModel {
     // Si trackStock est false, le stock n'est pas suivi
     final trackStock = json['trackStock'] as bool? ?? false;
     if (!trackStock) return 0;
-    
+
     // Essayer de lire depuis le tableau stocks (par branche)
     if (json['stocks'] is List && json['stocks'] != null) {
       final stocks = json['stocks'] as List;
@@ -66,7 +71,7 @@ class ProductModel {
         return totalStock;
       }
     }
-    
+
     // Fallback: lire le champ stock à la racine
     return (json['stock'] as num?)?.toInt() ?? 0;
   }
@@ -75,6 +80,7 @@ class ProductModel {
     id: id,
     name: name,
     price: price,
+    costPrice: costPrice,
     stock: stock,
     sku: sku,
     barcode: barcode,

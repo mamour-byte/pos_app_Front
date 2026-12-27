@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/layout/responsive_breakpoints.dart';
 import '../../core/navigation/app_navigation.dart';
 import '../../core/network/connectivity_service.dart';
+import '../../core/theme/app_metrics.dart';
 import '../../models/dashboard_summary.dart';
 import '../../presentation/providers/offline/offline_providers.dart';
 import '../../presentation/providers/providers.dart';
@@ -37,6 +38,19 @@ class _ReportPageState extends ConsumerState<ReportPage>
   bool isLoadingMonthly = true;
   bool isLoadingTop = true;
   List<Map<String, dynamic>> topProducts = [];
+
+  // ─── Stock (nouveau) ─────────────────────────
+  bool isLoadingStock = true;
+  int totalStockCount = 0;
+  int lowStockCount = 0;
+  double stockValue = 0.0;
+
+  // ─── Rentabilité (nouveau avec costPrice) ───────────
+  bool isLoadingProfitability = true;
+  double grossMargin = 0.0;
+  double marginRate = 0.0;
+  double totalRevenue = 0.0;
+  double totalCost = 0.0;
 
   final List<Color> _top7ProductColors = const [
     Color(0xFF42A5F5),
@@ -98,16 +112,6 @@ class _ReportPageState extends ConsumerState<ReportPage>
     _connectivitySubscription?.cancel();
     _animationController.dispose();
     super.dispose();
-  }
-
-  // ─────────────────────────────────────────────
-  // Calculs statistiques
-  // ─────────────────────────────────────────────
-
-  /// Panier moyen = revenu mensuel / nombre de ventes du mois
-  double get _averageTicket {
-    if (monthlySalesCount <= 0) return 0;
-    return monthlyRevenue / monthlySalesCount;
   }
 
   // ─────────────────────────────────────────────
@@ -239,6 +243,77 @@ class _ReportPageState extends ConsumerState<ReportPage>
     });
   }
 
+  /// Charge les KPIs de stock (nouveau).
+  ///
+  Future<void> loadStockSummary() async {
+    if (mounted) {
+      setState(() => isLoadingStock = true);
+    }
+
+    try {
+      final response = await getStockSummary();
+      if (!mounted) return;
+
+      if (response.error == null && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+
+        setState(() {
+          totalStockCount = (data['totalProducts'] as num?)?.toInt() ?? 0;
+          lowStockCount = (data['lowStockCount'] as num?)?.toInt() ?? 0;
+          stockValue = (data['totalStockValue'] as num?)?.toDouble() ?? 0.0;
+          isLoadingStock = false;
+        });
+        return;
+      }
+    } catch (e) {
+      debugPrint('❌ ReportPage.loadStockSummary: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        isLoadingStock = false;
+      });
+    }
+  }
+
+  /// Charge les KPIs de rentabilité (nouveau avec costPrice).
+  ///
+  Future<void> loadProfitabilityKPIs() async {
+    if (mounted) {
+      setState(() => isLoadingProfitability = true);
+    }
+
+    try {
+      final now = DateTime.now();
+      final from = DateTime(now.year, 1, 1).toIso8601String().split('T')[0];
+      final to = DateTime(now.year, 12, 31).toIso8601String().split('T')[0];
+
+      final response = await getProfitabilityKPIs(from: from, to: to);
+      if (!mounted) return;
+
+      if (response.error == null && response.data is Map<String, dynamic>) {
+        final data = response.data as Map<String, dynamic>;
+
+        setState(() {
+          grossMargin = (data['grossMargin'] as num?)?.toDouble() ?? 0.0;
+          marginRate = (data['marginRate'] as num?)?.toDouble() ?? 0.0;
+          totalRevenue = (data['totalRevenue'] as num?)?.toDouble() ?? 0.0;
+          totalCost = (data['totalCost'] as num?)?.toDouble() ?? 0.0;
+          isLoadingProfitability = false;
+        });
+        return;
+      }
+    } catch (e) {
+      debugPrint('❌ ReportPage.loadProfitabilityKPIs: $e');
+    }
+
+    if (mounted) {
+      setState(() {
+        isLoadingProfitability = false;
+      });
+    }
+  }
+
   Future<void> _refreshData() async {
     final connectivityService = ref.read(connectivityServiceProvider);
     final isOnline = await connectivityService.isOnline();
@@ -249,6 +324,8 @@ class _ReportPageState extends ConsumerState<ReportPage>
         _isLoading = false;
         isLoadingMonthly = false;
         isLoadingTop = false;
+        isLoadingStock = false;
+        isLoadingProfitability = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -275,6 +352,8 @@ class _ReportPageState extends ConsumerState<ReportPage>
       loadWeeklySalesData(),
       loadMonthlyRevenueData(),
       loadTopProducts(),
+      loadStockSummary(),
+      loadProfitabilityKPIs(),
     ]);
 
     if (mounted) _animationController.forward();
@@ -301,12 +380,11 @@ class _ReportPageState extends ConsumerState<ReportPage>
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
 
-    // ─── Statistiques pertinentes ───────────────
+    // ─── Statistiques ventes ────────────────────
     // 1. Ventes du jour (nombre) — suivi quotidien
     // 2. Revenu du jour (montant) — performance journalière
     // 3. Revenu mensuel — vue d'ensemble
-    // 4. Panier moyen — valeur par transaction
-    final stats = [
+    final salesStats = [
       ReportStatItem(
         title: "Ventes du jour",
         value: todaySalesCount.toString(),
@@ -328,12 +406,55 @@ class _ReportPageState extends ConsumerState<ReportPage>
         icon: Icons.calendar_month_outlined,
         color: const Color(0xFFFF6D00),
       ),
+    ];
+
+    // ─── Statistiques marges (nouveau avec costPrice) ─
+    // 5. Marge brute — profit total
+    // 6. Taux de marge — rentabilité en pourcentage
+    final marginStats = [
       ReportStatItem(
-        title: "Panier moyen",
-        value: "${_formatCurrency(_averageTicket)} F",
-        subtitle: "par vente",
-        icon: Icons.shopping_bag_outlined,
-        color: const Color(0xFF2979FF),
+        title: "Marge brute",
+        value: "${_formatCurrency(grossMargin)} F",
+        subtitle: "profit total",
+        icon: Icons.account_balance_outlined,
+        color: const Color(0xFF43A047),
+      ),
+      ReportStatItem(
+        title: "Taux de marge",
+        value: "${marginRate.toStringAsFixed(1)}%",
+        subtitle: "rentabilité",
+        icon: Icons.percent_outlined,
+        color: const Color(0xFF5C6BC0),
+      ),
+    ];
+
+    // ─── Statistiques stock (nouveau) ───────────
+    // 5. Articles en stock — vue d'ensemble inventaire
+    // 6. Stock faible — alerte réapprovisionnement
+    // 7. Valeur du stock — capital immobilisé
+    final stockStats = [
+      ReportStatItem(
+        title: "Articles en stock",
+        value: totalStockCount.toString(),
+        subtitle: "produits actifs",
+        icon: Icons.inventory_2_outlined,
+        color: const Color(0xFF43A047),
+      ),
+      ReportStatItem(
+        title: "Stock faible",
+        value: lowStockCount.toString(),
+        subtitle: lowStockCount == 0 ? "tout est ok" : "à réapprovisionner",
+        icon: Icons.warning_amber_rounded,
+        color: lowStockCount == 0
+            ? const Color(0xFF43A047)
+            : const Color(0xFFE53935),
+      ),
+      ReportStatItem(
+        title: "Valeur du stock",
+        value: "${_formatCurrency(stockValue)} F",
+        subtitle: "capital immobilisé",
+        icon: Icons.account_balance_wallet_outlined,
+        color: const Color(0xFF5C6BC0),
       ),
     ];
 
@@ -367,9 +488,31 @@ class _ReportPageState extends ConsumerState<ReportPage>
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const ConnectionStatusBanner(),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: AppSpace.lg),
                       ReportStatsSummary(
-                        items: stats,
+                        items: salesStats,
+                        animationController: _animationController,
+                      ),
+                      const SizedBox(height: AppSpace.xl),
+                      Text(
+                        "Rentabilité",
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      ReportStatsSummary(
+                        items: marginStats,
+                        animationController: _animationController,
+                      ),
+                      const SizedBox(height: AppSpace.xl),
+                      Text(
+                        "Inventaire",
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: AppSpace.md),
+                      ReportStatsSummary(
+                        items: stockStats,
                         animationController: _animationController,
                       ),
                       const SizedBox(height: 32),

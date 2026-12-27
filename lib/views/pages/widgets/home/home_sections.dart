@@ -1,7 +1,9 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import '../../../../core/theme/app_metrics.dart';
 import '../../../../models/sale.dart';
 import '../../../../models/user.dart';
+import '../../../../widgets/app_state_view.dart';
 
 // ─────────────────────────────────────────────
 // Data model
@@ -12,8 +14,8 @@ class HomeStatItem {
     required this.title,
     required this.value,
     required this.icon,
-    this.trend,       // +12%, -3%, etc. — nullable = pas de tendance affichée
-    this.trendUp,     // true = vert, false = rouge, null = neutre
+    this.trend, // +12%, -3%, etc. — nullable = pas de tendance affichée
+    this.trendUp, // true = vert, false = rouge, null = neutre
   });
 
   final String title;
@@ -77,21 +79,29 @@ class HomeHeaderSliver extends StatelessWidget {
             child: SlideTransition(
               position: slideAnimation,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     // ── Avatar avec ring ────────────────────
-                    GestureDetector(
-                      onTap: onProfileTap,
-                      child: Hero(
-                        tag: 'profile_avatar',
-                        child: _Avatar(
-                          user: user,
-                          nameInitial: nameInitial,
-                          size: 46,
-                          colors: colors,
-                          text: text,
+                    Semantics(
+                      button: true,
+                      label: 'Ouvrir mon profil',
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: onProfileTap,
+                        child: Hero(
+                          tag: 'profile_avatar',
+                          child: _Avatar(
+                            user: user,
+                            nameInitial: nameInitial,
+                            size: AppTapTarget.comfortable - 2,
+                            colors: colors,
+                            text: text,
+                          ),
                         ),
                       ),
                     ),
@@ -178,25 +188,16 @@ class _HeaderIconButton extends StatelessWidget {
     required this.onTap,
     required this.tooltip,
     required this.colors,
-    this.badgeCount,
   });
 
   final IconData icon;
   final VoidCallback onTap;
   final String tooltip;
   final ColorScheme colors;
-  final int? badgeCount;
 
   @override
   Widget build(BuildContext context) {
-    Widget iconWidget = Icon(icon, color: colors.onSurfaceVariant, size: 22);
-
-    if (badgeCount != null && badgeCount! > 0) {
-      iconWidget = Badge(
-        label: Text('$badgeCount'),
-        child: iconWidget,
-      );
-    }
+    final iconWidget = Icon(icon, color: colors.onSurfaceVariant, size: 22);
 
     return Container(
       decoration: BoxDecoration(
@@ -208,7 +209,7 @@ class _HeaderIconButton extends StatelessWidget {
         onPressed: onTap,
         tooltip: tooltip,
         style: IconButton.styleFrom(
-          minimumSize: const Size(40, 40),
+          minimumSize: const Size(AppTapTarget.standard, AppTapTarget.standard),
           padding: EdgeInsets.zero,
         ),
       ),
@@ -253,16 +254,16 @@ class _Avatar extends StatelessWidget {
       ),
       child: (user.image?.isNotEmpty ?? false)
           ? ClipOval(
-        child: Image.network(
-          user.image!,
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => _AvatarInitial(
-            initial: nameInitial,
-            colors: colors,
-            text: text,
-          ),
-        ),
-      )
+              child: Image.network(
+                user.image!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => _AvatarInitial(
+                  initial: nameInitial,
+                  colors: colors,
+                  text: text,
+                ),
+              ),
+            )
           : _AvatarInitial(initial: nameInitial, colors: colors, text: text),
     );
   }
@@ -374,7 +375,9 @@ class HomeRevenueCard extends StatelessWidget {
                     Text(
                       "Revenus du jour",
                       style: text.labelMedium?.copyWith(
-                        color: colors.onPrimaryContainer.withValues(alpha: 0.65),
+                        color: colors.onPrimaryContainer.withValues(
+                          alpha: 0.65,
+                        ),
                         letterSpacing: 0.2,
                       ),
                     ),
@@ -462,17 +465,32 @@ class HomeStatsSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             _SectionHeader(title: 'Statistiques', colors: colors, text: text),
-            const SizedBox(height: 12),
-            Row(
-              children: stats.asMap().entries.map((entry) {
-                final isLast = entry.key == stats.length - 1;
-                return Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: isLast ? 0 : 10),
-                    child: _HomeStatCard(stat: entry.value),
-                  ),
+            const SizedBox(height: AppSpace.md),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                // 2 colonnes sur les petits écrans pour garder des cartes lisibles,
+                // 3 dès que la largeur le permet.
+                final crossAxisCount = constraints.maxWidth < 360 ? 2 : 3;
+                final spacing = AppSpace.md;
+                final cardWidth =
+                    (constraints.maxWidth - spacing * (crossAxisCount - 1)) /
+                    crossAxisCount;
+                final stretchLast = crossAxisCount == 2 && stats.length.isOdd;
+
+                return Wrap(
+                  spacing: spacing,
+                  runSpacing: spacing,
+                  children: stats.asMap().entries.map((entry) {
+                    final isLast = entry.key == stats.length - 1;
+                    return SizedBox(
+                      width: stretchLast && isLast
+                          ? constraints.maxWidth
+                          : cardWidth,
+                      child: _HomeStatCard(stat: entry.value),
+                    );
+                  }).toList(),
                 );
-              }).toList(),
+              },
             ),
           ],
         ),
@@ -498,10 +516,13 @@ class _HomeStatCard extends StatelessWidget {
         : colors.error;
 
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+      padding: const EdgeInsets.symmetric(
+        vertical: AppSpace.lg,
+        horizontal: AppSpace.md,
+      ),
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadius.lg),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.45),
         ),
@@ -515,11 +536,11 @@ class _HomeStatCard extends StatelessWidget {
             padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
               color: colors.primary.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadius.sm),
             ),
             child: Icon(stat.icon, color: colors.primary, size: 18),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpace.md),
 
           // Valeur
           Text(
@@ -696,7 +717,11 @@ class _HomeHistoryList extends StatelessWidget {
 
     // ── État vide ────────────────────────────
     if (sales.isEmpty) {
-      return _EmptyHistoryState(colors: colors, text: text);
+      return const AppEmptyState(
+        title: 'Aucune vente pour le moment',
+        message: 'Les ventes effectuées apparaîtront ici.',
+        icon: Icons.receipt_long_outlined,
+      );
     }
 
     final displayed = sales.take(visibleCount).toList();
@@ -892,7 +917,7 @@ class _SaleTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Text(
-                  '${NumberFormat.decimalPattern().format(sale.total.round())} F',
+                  '${NumberFormat.decimalPattern('en_US').format(sale.total.round()).replaceAll(',', '.')} F',
                   style: text.bodyMedium?.copyWith(
                     fontWeight: FontWeight.w800,
                     color: colors.primary,
@@ -909,68 +934,6 @@ class _SaleTile extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────
-// Empty History State
-// ─────────────────────────────────────────────
-
-class _EmptyHistoryState extends StatelessWidget {
-  const _EmptyHistoryState({required this.colors, required this.text});
-
-  final ColorScheme colors;
-  final TextTheme text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.4),
-        ),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Icône dans un container teinté
-          Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: colors.primary.withValues(alpha: 0.08),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(
-              Icons.receipt_long_outlined,
-              size: 36,
-              color: colors.primary.withValues(alpha: 0.6),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            'Aucune vente pour le moment',
-            style: text.bodyLarge?.copyWith(
-              color: colors.onSurface,
-              fontWeight: FontWeight.w600,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 6),
-          Text(
-            'Les ventes effectuées apparaîtront ici.',
-            style: text.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-              height: 1.5,
-            ),
-            textAlign: TextAlign.center,
-          ),
-        ],
       ),
     );
   }

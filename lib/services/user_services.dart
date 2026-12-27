@@ -9,6 +9,8 @@ import '../models/user.dart';
 import 'auth_storage.dart';
 import 'http_service.dart';
 import 'sale_service.dart';
+import '../core/security/auth_storage.dart' as core_auth_storage;
+import 'permissions_service.dart';
 
 Future<APIResponse> login(String email, String password) async {
   final apiResponse = APIResponse();
@@ -31,6 +33,16 @@ Future<APIResponse> login(String email, String password) async {
         final data = response.data;
         if (data is Map<String, dynamic>) {
           final user = User.fromJson(data);
+
+          // Récupérer et stocker les permissions
+          try {
+            final permissions = await fetchUserPermissions();
+            user.permissions = permissions;
+            await core_auth_storage.AuthStorage.savePermissions(permissions);
+          } catch (e) {
+            print('[DEBUG] Failed to load permissions on login: $e');
+          }
+
           apiResponse.data = user;
 
           final prefs = await SharedPreferences.getInstance();
@@ -105,6 +117,14 @@ Future<APIResponse> registerUser({
         if (user is Map<String, dynamic> && user['id'] is String) {
           await prefs.setString('UserId', user['id'] as String);
         }
+
+        // Récupérer et stocker les permissions
+        try {
+          final permissions = await fetchUserPermissions();
+          await core_auth_storage.AuthStorage.savePermissions(permissions);
+        } catch (e) {
+          print('[DEBUG] Failed to load permissions on register: $e');
+        }
       }
     } else {
       apiResponse.error = HttpService.extractErrorMessage(
@@ -128,7 +148,10 @@ Future<APIResponse> getUserDetail() async {
     if (response.statusCode == 200) {
       final data = response.data;
       if (data is Map<String, dynamic>) {
-        apiResponse.data = User.fromJsonWithoutToken(data);
+        final user = User.fromJsonWithoutToken(data);
+        final permissions = await core_auth_storage.AuthStorage.getPermissions();
+        user.permissions = permissions;
+        apiResponse.data = user;
       } else {
         apiResponse.error = "Réponse JSON inattendue";
       }
@@ -220,4 +243,131 @@ Future<bool> updateUserProfile({
   } on HttpServiceException {
     return false;
   }
+}
+
+/// Récupère la liste des employés
+Future<APIResponse> getEmployees({int page = 1, int limit = 20}) async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().get('/users/employees', queryParameters: {
+      'page': page,
+      'limit': limit,
+    });
+
+    if (response.statusCode == 200) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: somethingWentWrong,
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+  return apiResponse;
+}
+
+/// Crée un nouvel employé
+Future<APIResponse> createEmployee({
+  required String name,
+  required String phoneNumber,
+  required String pin,
+  required String role,
+  required String branchId,
+}) async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().post(
+      '/users/employees',
+      data: {
+        'name': name,
+        'phoneNumber': phoneNumber,
+        'pin': pin,
+        'role': role,
+        'branchId': branchId,
+      },
+    );
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: somethingWentWrong,
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+  return apiResponse;
+}
+
+/// Supprime un employé
+Future<APIResponse> deleteEmployee(String employeeId) async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().delete('/users/employees/$employeeId');
+
+    if (response.statusCode == 200 || response.statusCode == 204) {
+      apiResponse.data = true;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: somethingWentWrong,
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+  return apiResponse;
+}
+
+/// Récupère les permissions d'un employé
+Future<APIResponse> getEmployeePermissions(String employeeId) async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().get('/users/employees/$employeeId/permissions');
+
+    if (response.statusCode == 200) {
+      final List<dynamic> list = response.data is List ? response.data : [];
+      apiResponse.data = list.map((item) => item.toString()).toList();
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: somethingWentWrong,
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+  return apiResponse;
+}
+
+/// Met à jour les permissions d'un employé
+Future<APIResponse> updateEmployeePermissions(
+  String employeeId,
+  List<Map<String, dynamic>> permissions,
+) async {
+  final apiResponse = APIResponse();
+  try {
+    final response = await HttpService().post(
+      '/users/employees/$employeeId/permissions',
+      data: {
+        'permissions': permissions,
+      },
+    );
+
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      apiResponse.data = response.data;
+    } else {
+      apiResponse.error = HttpService.extractErrorMessage(
+        response.data,
+        fallback: somethingWentWrong,
+      );
+    }
+  } on HttpServiceException catch (error) {
+    apiResponse.error = error.message;
+  }
+  return apiResponse;
 }

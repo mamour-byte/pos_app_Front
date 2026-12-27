@@ -1,7 +1,6 @@
 part of '../app_database.dart';
 
 extension ProductDao on AppDatabase {
-
   Future<void> cacheProducts(List<ProductsCompanion> rows) async {
     await batch((b) {
       b.deleteWhere(products, (_) => const Constant(true));
@@ -25,25 +24,33 @@ extension ProductDao on AppDatabase {
   }
 
   // Décrémente le stock localement après une vente offline
-  Future<void> decrementStock(String productId, String branchId, int quantity) async {
+  Future<void> decrementStock(
+    String productId,
+    String branchId,
+    int quantity,
+  ) async {
     final current = await _currentStock(productId, branchId);
-    print('[DEBUG] ProductDao.decrementStock: id=$productId, branch=$branchId, current=$current, decrement=$quantity');
-    await (update(productStocks)
-          ..where(
-            (s) => s.productId.equals(productId) & s.branchId.equals(branchId),
-          ))
-        .write(ProductStocksCompanion(
-      stock: Value(current - quantity),
-      updatedAt: Value(DateTime.now()),
-    ));
+    print(
+      '[DEBUG] ProductDao.decrementStock: id=$productId, branch=$branchId, current=$current, decrement=$quantity',
+    );
+    await (update(productStocks)..where(
+          (s) => s.productId.equals(productId) & s.branchId.equals(branchId),
+        ))
+        .write(
+          ProductStocksCompanion(
+            stock: Value(current - quantity),
+            updatedAt: Value(DateTime.now()),
+          ),
+        );
   }
 
   Future<int> _currentStock(String productId, String branchId) async {
-    final row = await (select(productStocks)
-          ..where(
-            (s) => s.productId.equals(productId) & s.branchId.equals(branchId),
-          ))
-        .getSingleOrNull();
+    final row =
+        await (select(productStocks)..where(
+              (s) =>
+                  s.productId.equals(productId) & s.branchId.equals(branchId),
+            ))
+            .getSingleOrNull();
     return row?.stock ?? 0;
   }
 
@@ -57,8 +64,7 @@ extension ProductDao on AppDatabase {
   }
 
   Future<List<Product>> getActiveProducts({String? categoryId}) {
-    final query = select(products)
-      ..where((p) => p.isActive.equals(true));
+    final query = select(products)..where((p) => p.isActive.equals(true));
     if (categoryId == 'none') {
       query.where((p) => p.categoryId.isNull());
     } else if (categoryId != null) {
@@ -68,8 +74,7 @@ extension ProductDao on AppDatabase {
   }
 
   Stream<List<Product>> watchProducts({String? categoryId}) {
-    final query = select(products)
-      ..where((p) => p.isActive.equals(true));
+    final query = select(products)..where((p) => p.isActive.equals(true));
     if (categoryId == 'none') {
       query.where((p) => p.categoryId.isNull());
     } else if (categoryId != null) {
@@ -78,8 +83,23 @@ extension ProductDao on AppDatabase {
     return query.watch();
   }
 
-  Stream<List<ProductCategory>> watchCategories() =>
-      (select(productCategories)
-            ..orderBy([(c) => OrderingTerm.asc(c.name)]))
-          .watch();
+  Stream<List<ProductCategory>> watchCategories() => (select(
+    productCategories,
+  )..orderBy([(c) => OrderingTerm.asc(c.name)])).watch();
+
+  // Insérer un stock initial pour un produit
+  Future<void> insertInitialStock(
+    String productId,
+    String branchId,
+    int stock,
+  ) async {
+    await into(productStocks).insertOnConflictUpdate(
+      ProductStocksCompanion.insert(
+        productId: productId,
+        branchId: branchId,
+        stock: Value(stock),
+        updatedAt: Value(DateTime.now()),
+      ),
+    );
+  }
 }

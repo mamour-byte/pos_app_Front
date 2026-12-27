@@ -25,6 +25,7 @@ class ProductRemoteDataSource {
   Future<ProductModel> createProduct({
     required String name,
     required double price,
+    double? costPrice,
     int? stock,
     String? sku,
     String? barcode,
@@ -37,6 +38,7 @@ class ProductRemoteDataSource {
       data: {
         'name': name,
         'price': price,
+        if (costPrice != null) 'costPrice': costPrice,
         'stock': stock ?? 0,
         'trackStock': trackStock ?? false,
         if (sku != null) 'sku': sku,
